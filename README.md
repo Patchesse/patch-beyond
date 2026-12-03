@@ -1,57 +1,70 @@
-# Patch Beyond
+# PATCH Beyond
 
-An independent space simulation and aerospace
-engineering research project.
+**Platform for Aerospace Training, Computing and Hypothesis Testing** —
+**Knowledge beyond boundaries.**
 
-## Overview
+PATCH Beyond is an independent educational and research project. Phase A
+provides an offline Python simulation engine for a generic virtual spacecraft.
+It is not affiliated with NASA, JPL, ESA, or another space agency. It is not
+flight-qualified and must never be used to send commands to operational
+spacecraft.
 
-Patch Beyond aims to explore spacecraft systems,
-space environments, mission scenarios, and aerospace
-engineering problems through scientifically grounded
-computational models and simulations.
+## Phase A demonstration
 
-## Research Objectives
+The simulation models ideal light travel time over a fixed distance, a
+nanosecond-resolution virtual clock, deterministic discrete events, a generic
+spacecraft state, allow-listed virtual commands, and explicitly simulated
+telemetry. It contains no network client or external communication path.
 
-- Spacecraft modeling and simulation.
-- Computational physics.
-- Astrodynamics and orbital mechanics.
-- Spacecraft reliability and fault tolerance.
-- Scientific data analysis.
-- Verification and validation of numerical models.
-- Reproducible aerospace engineering experiments.
+Run the default scenario from the repository root:
 
-## Engineering Principles
+```bash
+python -m patch_beyond
+```
 
-- Scientific integrity.
-- Safety and reliability.
-- Requirements traceability.
-- Reproducibility.
-- Modular architecture.
-- Computational accuracy.
-- Maintainability.
+Set link distance and simulated command-processing duration:
 
-## Scientific Resources
+```bash
+python -m patch_beyond --distance-km 299792.458 --processing-seconds 0.25
+```
 
-The project prioritizes authoritative technical
-documentation and scientific literature from NASA,
-JPL, ESA, ECSS, NIST, and peer-reviewed publications.
+Write the full result as JSON to stdout or a file:
 
-See docs/references/ for additional resources.
+```bash
+python -m patch_beyond --json
+python -m patch_beyond --json-output phase-a-result.json
+```
 
-## Development Status
+The demonstration is deterministic for the same inputs and model version. Its
+default distance produces a one-way light time of 1 second; with 0.25 seconds
+of processing, the response returns at simulated time 2.25 seconds. These are
+simulation results, not measured Voyager 1 telemetry.
 
-Version: 0.1.0 (planned)
-Phase: Project foundation and requirements engineering.
+## Development
 
-The simulation capabilities described in this document
-represent research objectives, not implemented features.
+The project targets Python 3.13 and has no runtime third-party dependencies.
+Development tools are pinned in `requirements-dev.lock`. From an activated
+virtual environment, run:
 
-## Disclaimer
+```bash
+python -m pip check
+python -m ruff format --check src tests
+python -m ruff check src tests
+python -m mypy src
+python -m pytest -v
+python -m patch_beyond
+```
 
-Patch Beyond is an independent research project.
-It is not affiliated with or endorsed by NASA,
-JPL, ESA, or any other space agency.
+## Scope and limitations
 
-The software is intended for research, simulation,
-and education. It is not flight-qualified and must
-not be used to control operational spacecraft.
+The spacecraft model is generic and educational. It does not reproduce
+Voyager 1 hardware or its Flight Data Subsystem. The signal model assumes a
+fixed distance and ideal propagation in vacuum. The project does not yet save
+or restore complete sessions, model orbital motion, or provide a GUI.
+
+ERS-001 v0.6 is named by the project brief but was not present in the local
+repository. The implementation and traceability documents therefore use only
+the explicit Phase A requirements supplied with that brief. The repository's
+`docs/requirements/SRS.md` is a separate proposed draft and was not treated as
+a replacement. See `docs/research/phase-a-report.md` for verification status
+and residual limitations.
