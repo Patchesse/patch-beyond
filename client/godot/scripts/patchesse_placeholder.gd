@@ -8,14 +8,19 @@ var _animation_elapsed := 0.0
 var _frame := 0
 
 func set_motion(direction: Vector2) -> void:
+	var next_motion_state: String
 	if direction.length_squared() < 0.01:
-		motion_state = "idle_south"
+		next_motion_state = "idle_south"
 	else:
 		if absf(direction.x) > absf(direction.y):
-			motion_state = "walk_east" if direction.x > 0.0 else "walk_west"
+			next_motion_state = "walk_east" if direction.x > 0.0 else "walk_west"
 		else:
-			motion_state = "walk_south" if direction.y > 0.0 else "walk_north"
+			next_motion_state = "walk_south" if direction.y > 0.0 else "walk_north"
+	if next_motion_state == motion_state:
+		return
+	motion_state = next_motion_state
 	_animation_elapsed = 0.0
+	_frame = 0
 	queue_redraw()
 
 func _process(delta: float) -> void:
