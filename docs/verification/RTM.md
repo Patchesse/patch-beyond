@@ -34,6 +34,14 @@ implementation is claimed.
 
 No requirement is declared fully satisfied solely because a module exists.
 
+## Propuestas de Mission 00
+
+| Propuesta | Evidencia |
+|---|---|
+| Accesos físicos y salida a exploración | [Física y navegación](gameplay-test-matrix.md) |
+| Estaciones con datos del modelo | [Estaciones](workstation-test-matrix.md) |
+| Progreso validado contra sesión y entrega | [Aceptación de Mission 00](mission-acceptance-tests.md) |
+
 ## Phase B mapping from the project brief
 
 The ERS source file is still unavailable. The summaries below are copied from

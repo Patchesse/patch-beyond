@@ -83,6 +83,10 @@ second command. Reusing that ID with a different command returns `409`.
 Godot does not automatically retry state-changing requests. Its HTTP client
 uses a five-second timeout and retries a failed safe `GET` at most once.
 
+## Link and delivery data
+
+Authenticated simulation state includes `link` with ground station, target, distance in km, one-way latency, processing and nominal round-trip duration in seconds. The values come from the active Python link. The telemetry response includes `session_id` so Godot can reject stale packets after reset. During `response_in_transit` the command record reports processing progress. The response, result and telemetry packet become visible after the model records return arrival.
+
 ## Time behavior
 
 The Python clock is authoritative. The Godot client aggregates elapsed

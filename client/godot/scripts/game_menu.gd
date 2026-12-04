@@ -8,10 +8,14 @@ var current_view := ""
 var _title: Label
 var _status: Label
 var _content: VBoxContainer
+var _panel: PanelContainer
 var _action_buttons: Dictionary = {}
 var _capture_buttons: Dictionary = {}
 var _mission_state: Dictionary = {}
-var _confirmation: ConfirmationDialog
+var _confirmation: Control
+var _confirm_reset_button: Button
+var _cancel_reset_button: Button
+var _back_to_game: Button
 var _input_manager: PatchBeyondInputManager
 var _api_client: PatchBeyondApiClient
 
@@ -22,6 +26,8 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	visible = false
 	_build_shell()
+	get_viewport().size_changed.connect(_sync_panel_size)
+	_sync_panel_size()
 	_input_manager.bindings_changed.connect(_refresh_control_buttons)
 	_input_manager.binding_capture_changed.connect(_on_binding_capture_changed)
 
@@ -39,6 +45,7 @@ func close_menu() -> void:
 	if not visible:
 		return
 	_input_manager.cancel_binding_capture()
+	close_reset_confirmation()
 	visible = false
 	current_view = ""
 	menu_visibility_changed.emit(false)
@@ -73,16 +80,15 @@ func _build_shell() -> void:
 	center.name = "Center"
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(center)
-	var panel := PanelContainer.new()
-	panel.name = "Panel"
-	panel.custom_minimum_size = Vector2(580.0, 450.0)
-	center.add_child(panel)
+	_panel = PanelContainer.new()
+	_panel.name = "Panel"
+	center.add_child(_panel)
 	var margin := MarginContainer.new()
 	margin.add_theme_constant_override("margin_left", 20)
 	margin.add_theme_constant_override("margin_right", 20)
 	margin.add_theme_constant_override("margin_top", 16)
 	margin.add_theme_constant_override("margin_bottom", 16)
-	panel.add_child(margin)
+	_panel.add_child(margin)
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 10)
 	margin.add_child(column)
@@ -99,16 +105,92 @@ func _build_shell() -> void:
 	_content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_content.add_theme_constant_override("separation", 8)
 	scroll.add_child(_content)
-	var close_button := Button.new()
-	close_button.name = "ResumeButton"
-	close_button.text = tr("UI_RESUME")
-	close_button.pressed.connect(func() -> void: _on_menu_action("resume"))
-	column.add_child(close_button)
-	_confirmation = ConfirmationDialog.new()
+	_back_to_game = Button.new()
+	_back_to_game.text = tr("UI_BACK_TO_GAME")
+	_back_to_game.custom_minimum_size.y = 40.0
+	_back_to_game.pressed.connect(close_menu)
+	column.add_child(_back_to_game)
+	_build_reset_confirmation()
+
+
+func _build_reset_confirmation() -> void:
+	_confirmation = Control.new()
 	_confirmation.name = "ResetConfirmation"
-	_confirmation.dialog_text = tr("UI_RESET_CONFIRM_TEXT")
-	_confirmation.confirmed.connect(func() -> void: action_requested.emit("reset_simulation"))
+	_confirmation.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_confirmation.mouse_filter = Control.MOUSE_FILTER_STOP
+	_confirmation.visible = false
 	add_child(_confirmation)
+	var shade := ColorRect.new()
+	shade.color = Color(0.01, 0.025, 0.06, 0.82)
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	shade.mouse_filter = Control.MOUSE_FILTER_STOP
+	_confirmation.add_child(shade)
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_confirmation.add_child(center)
+	var panel := PanelContainer.new()
+	panel.name = "ResetConfirmationPanel"
+	panel.custom_minimum_size = Vector2(520.0, 220.0)
+	center.add_child(panel)
+	var margin := MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 24)
+	margin.add_theme_constant_override("margin_right", 24)
+	margin.add_theme_constant_override("margin_top", 20)
+	margin.add_theme_constant_override("margin_bottom", 20)
+	panel.add_child(margin)
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 12)
+	margin.add_child(column)
+	var title := Label.new()
+	title.text = tr("UI_RESET_CONFIRM_TITLE")
+	title.add_theme_font_size_override("font_size", 20)
+	column.add_child(title)
+	var description := Label.new()
+	description.text = tr("UI_RESET_CONFIRM_TEXT")
+	description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	description.custom_minimum_size.y = 54.0
+	column.add_child(description)
+	var actions := HBoxContainer.new()
+	actions.add_theme_constant_override("separation", 12)
+	column.add_child(actions)
+	_confirm_reset_button = Button.new()
+	_confirm_reset_button.name = "ConfirmResetButton"
+	_confirm_reset_button.text = tr("UI_CONFIRM_RESET")
+	_confirm_reset_button.custom_minimum_size = Vector2(0.0, 44.0)
+	_confirm_reset_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_confirm_reset_button.pressed.connect(_confirm_reset)
+	actions.add_child(_confirm_reset_button)
+	_cancel_reset_button = Button.new()
+	_cancel_reset_button.name = "CancelResetButton"
+	_cancel_reset_button.text = tr("UI_CANCEL")
+	_cancel_reset_button.custom_minimum_size = Vector2(0.0, 44.0)
+	_cancel_reset_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_cancel_reset_button.pressed.connect(close_reset_confirmation)
+	actions.add_child(_cancel_reset_button)
+
+
+func _confirm_reset() -> void:
+	close_reset_confirmation()
+	action_requested.emit("reset_simulation")
+
+
+func close_reset_confirmation() -> void:
+	if is_instance_valid(_confirmation):
+		_confirmation.visible = false
+
+
+func is_reset_confirmation_open() -> bool:
+	return is_instance_valid(_confirmation) and _confirmation.visible
+
+
+func _sync_panel_size() -> void:
+	if not is_instance_valid(_panel):
+		return
+	var viewport_size := get_viewport_rect().size
+	_panel.custom_minimum_size = Vector2(
+		clampf(viewport_size.x * 0.66, 560.0, 1040.0),
+		clampf(viewport_size.y * 0.78, 440.0, 840.0),
+	)
 
 
 func _build_view() -> void:
@@ -118,6 +200,7 @@ func _build_view() -> void:
 	_action_buttons.clear()
 	_capture_buttons.clear()
 	_status.text = ""
+	_back_to_game.visible = current_view != "menu"
 	match current_view:
 		"menu":
 			_build_main_menu()
@@ -136,7 +219,7 @@ func _build_view() -> void:
 
 func _build_main_menu() -> void:
 	_title.text = tr("MENU_TITLE")
-	_add_action_button(tr("UI_RESUME"), "resume")
+	_add_action_button(tr("UI_BACK_TO_GAME"), "resume")
 	_add_action_button(tr("MENU_CONTROLS"), "controls")
 	_add_action_button(tr("MENU_SETTINGS"), "settings")
 	_add_action_button(tr("MENU_MISSION_INFO"), "mission")
@@ -230,6 +313,7 @@ func _add_action_button(text_value: String, action: String) -> Button:
 	var button := Button.new()
 	button.name = "MenuAction_%s" % action
 	button.text = text_value
+	button.custom_minimum_size.y = 40.0
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	button.pressed.connect(_on_menu_action.bind(action))
 	_content.add_child(button)
@@ -253,7 +337,8 @@ func _on_menu_action(action: String) -> void:
 		"menu", "controls", "settings", "mission", "help":
 			open_view(action)
 		"confirm_reset":
-			_confirmation.popup_centered()
+			_confirmation.visible = true
+			_cancel_reset_button.grab_focus()
 		"restore_bindings":
 			_input_manager.restore_default_bindings()
 			_status.text = tr("CONTROLS_RESTORED")

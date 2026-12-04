@@ -5,9 +5,9 @@ checklist for the additional checks that require a person to observe the
 window, use a real keyboard/mouse, or simulate an external failure. Do not
 mark a line complete based only on the automated tests.
 
-## Completed visual observation
+## Previous gameplay baseline before the visual refresh
 
-- [x] Launched the Godot 4.7.2 game window at the default 960×640 setting.
+- [x] Launched the Godot 4.7.2 game window at the then-default 960×640 setting.
 - [x] Observed the room, both stations, player placeholder, two-row HUD actions,
   and compact control guide on screen. The control row fits the visible window.
 - [x] Connected the live window to a fresh, isolated Python service. The HUD
@@ -17,7 +17,31 @@ mark a line complete based only on the automated tests.
   the same live API state. A prior visual run against an already active default
   port correctly did not reset or attach to that existing session.
 
+## Automated captures reviewed — 4 December 2026
+
+- [x] Captured and inspected the main view at 1280×720, 1366×768,
+  1600×900, 1920×1080 and 2560×1440; the test checked viewport bounds and
+  sidebar grid overflow.
+- [x] Captured full screen at the available monitor size, 1920×1080.
+- [x] Captured the real station proximity prompt, game menu, key controls,
+  display settings, disconnected terminal, empty telemetry and reset dialog.
+- [x] Captured the HUD connected to a fresh local Python API session.
+- [x] Reviewed the PNGs in
+  [`visual-test-matrix.md`](visual-test-matrix.md); corrected sidebar overflow,
+  the duplicate Resume button and the station label obscured by Patchesse.
+- [x] Godot movement smoke and Phase B functional tests passed with the local
+  API; Python regression suite passed 85 tests. These checks do not replace
+  physical input and accessibility checks below.
+
 ## Remaining manual checks
+
+- [ ] Inspect all four thresholds with F8 in a development build. Check the
+  rendered character while moving behind consoles and while crossing at each
+  speed. Exercise a door that begins closing as Patchesse enters its opening.
+- [ ] Run Mission 00 with physical input. Afterwards, reopen MCC to review the
+  same results and try the three assistance settings without changing the clock.
+- [ ] Check keyboard navigation across all specialized stations, telemetry
+  filters, and the text layout in a complete translation.
 
 - [ ] Move Patchesse continuously with W/A/S/D and all four arrow keys; inspect
   visual facing/animation and camera response.
@@ -48,8 +72,9 @@ mark a line complete based only on the automated tests.
   silently reset or attach to a previous in-memory session.
 - [ ] Submit an unknown command and invalid state parameter; verify validation
   messages are legible in the visible transcript.
-- [ ] Test 1280×720 and 1600×900, windowed/fullscreen, UI scale 0.8/1.0/1.5,
-  keyboard-only menu navigation, contrast, and screen-reader labels.
+- [ ] Test all five target sizes in a visible game session, fullscreen on
+  additional displays, UI scale 0.8/1.0/1.5, keyboard-only menu navigation,
+  contrast, and screen-reader labels.
 
 ## Launch
 

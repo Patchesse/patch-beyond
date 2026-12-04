@@ -12,6 +12,7 @@ from threading import RLock
 
 from patch_beyond.commands.command import Command, CommandResult
 from patch_beyond.commands.processor import CommandProcessor
+from patch_beyond.communications.latency import round_trip_time_s
 from patch_beyond.communications.link import CommunicationLink, CommunicationOutcome
 from patch_beyond.physics.units import kilometers_to_meters
 from patch_beyond.simulation.clock import (
@@ -304,6 +305,7 @@ class SimulationApi:
     def _state(self) -> dict[str, object]:
         simulation = self._require_simulation()
         pending = simulation.engine.pending_events
+        spacecraft = simulation.spacecraft.snapshot()
         self._refresh_command_records()
         return {
             "session_id": self._session_id,
@@ -315,7 +317,17 @@ class SimulationApi:
                 "pending_event_count": len(pending),
                 "next_scheduled_event": pending[0].to_dict() if pending else None,
             },
-            "spacecraft": simulation.spacecraft.snapshot(),
+            "spacecraft": spacecraft,
+            "link": {
+                "ground_station": "SIM-EARTH-001",
+                "target": spacecraft["spacecraft_id"],
+                "distance_km": simulation.link.distance_m / 1000,
+                "one_way_s": simulation.link.one_way_latency_s,
+                "processing_s": simulation.link.processing_duration_s,
+                "round_trip_s": round_trip_time_s(
+                    simulation.link.distance_m, simulation.link.processing_duration_s
+                ),
+            },
             "commands": [record.to_dict() for record in self._commands.values()],
         }
 
@@ -327,11 +339,15 @@ class SimulationApi:
     def _telemetry_payload(self) -> dict[str, object]:
         simulation = self._require_simulation()
         packets: list[dict[str, object]] = []
-        for result in simulation.processor.results:
-            packet = result.data.get("telemetry")
+        for outcome in simulation.link.outcomes:
+            packet = outcome.command_result.data.get("telemetry")
             if isinstance(packet, Mapping):
                 packets.append(dict(packet))
-        return {"count": len(packets), "packets": packets}
+        return {
+            "session_id": self._session_id,
+            "count": len(packets),
+            "packets": packets,
+        }
 
     def _command_catalog(self) -> dict[str, object]:
         simulation = self._require_simulation()
@@ -355,8 +371,8 @@ class SimulationApi:
                 record.response_time_s = outcome.received_time_s
                 continue
             if command_result is not None:
-                self._apply_command_result(record, command_result)
                 record.status = "response_in_transit"
+                record.processing_status = "processed"
                 continue
             if self._engine.clock.now_ns >= record.scheduled_arrival_time_ns:
                 record.status = "processing"

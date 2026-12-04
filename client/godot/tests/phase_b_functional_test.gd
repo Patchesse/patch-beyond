@@ -38,7 +38,7 @@ func _run() -> void:
 	await _check_station_prompts(mission, hud, player)
 	await _check_menu_and_rebinding(game_menu)
 	await _check_settings(game_menu)
-	await _check_shortcuts(mission, game_menu)
+	await _check_shortcuts(mission, game_menu, hud)
 
 	_hud_button(hud, "MenuButton").pressed.emit()
 	await process_frame
@@ -251,7 +251,7 @@ func _check_settings(game_menu: MissionGameMenu) -> void:
 	var resolution := game_menu.find_child("ResolutionSelector", true, false) as OptionButton
 	var mode := game_menu.find_child("WindowModeSelector", true, false) as OptionButton
 	var scale := game_menu.find_child("UIScaleSlider", true, false) as HSlider
-	_check(resolution != null and resolution.item_count == 3, "Resolution settings were unavailable")
+	_check(resolution != null and resolution.item_count == 6, "Resolution settings were unavailable")
 	_check(mode != null and mode.item_count == 2, "Window mode settings were unavailable")
 	_check(scale != null, "UI scale setting was unavailable")
 	if resolution != null:
@@ -272,19 +272,23 @@ func _check_settings(game_menu: MissionGameMenu) -> void:
 	await process_frame
 
 
-func _check_shortcuts(mission: Node2D, game_menu: MissionGameMenu) -> void:
+func _check_shortcuts(
+	mission: Node2D,
+	game_menu: MissionGameMenu,
+	hud: MissionControlHud
+) -> void:
 	_send_key(KEY_F1, true)
 	await process_frame
 	_send_key(KEY_F1, false)
 	await process_frame
 	_check(game_menu.visible and game_menu.current_view == "help", "F1 did not open help")
-	_check(not mission.get_node("UI/MissionHUD/CompactControlsGuide").visible, "F1 did not hide the compact guide while help is open")
+	_check(not hud.find_child("CompactControlsGuide", true, false).visible, "F1 did not hide the compact guide while help is open")
 	_send_key(KEY_ESCAPE, true)
 	await process_frame
 	_send_key(KEY_ESCAPE, false)
 	await process_frame
 	_check(not game_menu.visible, "Escape did not close the help panel")
-	_check(mission.get_node("UI/MissionHUD/CompactControlsGuide").visible, "F1 help did not restore the compact guide on close")
+	_check(hud.find_child("CompactControlsGuide", true, false).visible, "F1 help did not restore the compact guide on close")
 	_send_key(KEY_F2, true)
 	await process_frame
 	_send_key(KEY_F2, false)
@@ -317,11 +321,12 @@ func _check_shortcuts(mission: Node2D, game_menu: MissionGameMenu) -> void:
 
 func _check_station_prompts(mission: Node2D, hud: MissionControlHud, player: PatchessePlayer) -> void:
 	var prompt := hud.find_child("InteractionPrompt", true, false) as Label
-	player.global_position = Vector2(260.0, 230.0)
+	var terminal_station := mission.get_node("ComputerStation") as Node2D
+	player.global_position = terminal_station.global_position + Vector2(0.0, 36.0)
 	for _frame in range(3):
 		await physics_frame
 	_check(prompt.text.contains("[E]") and prompt.text.contains("terminal"), "Nearby terminal did not show its interaction prompt")
-	player.global_position = Vector2(480.0, 420.0)
+	player.global_position = terminal_station.global_position + Vector2(0.0, 100.0)
 	for _frame in range(3):
 		await physics_frame
 	_check(prompt.text.is_empty(), "Interaction prompt did not disappear outside station range")
@@ -337,10 +342,23 @@ func _check_reset_confirmation(game_menu: MissionGameMenu) -> void:
 		return
 	reset_button.pressed.emit()
 	await process_frame
-	var confirmation := game_menu.find_child("ResetConfirmation", true, false) as ConfirmationDialog
+	var confirmation := game_menu.find_child("ResetConfirmation", true, false) as Control
 	_check(confirmation != null and confirmation.visible, "Reset did not require explicit confirmation")
 	if confirmation != null:
-		confirmation.get_ok_button().pressed.emit()
+		_send_key(KEY_ESCAPE, true)
+		await process_frame
+		_send_key(KEY_ESCAPE, false)
+		await process_frame
+		_check(not confirmation.visible and game_menu.visible, "Escape should cancel only the reset dialog")
+		_check(_api_client.session_token == token_before, "Canceling reset changed the Python session")
+		reset_button.pressed.emit()
+		await process_frame
+		_check(confirmation.visible, "Reset confirmation did not reopen after cancel")
+		var confirm_button := confirmation.find_child("ConfirmResetButton", true, false) as Button
+		_check(confirm_button != null, "Styled reset confirmation button was missing")
+		if confirm_button == null:
+			return
+		confirm_button.pressed.emit()
 		var reset_state := await _wait_for_state("paused", 0.0, 1.0)
 		_check(not reset_state.is_empty(), "Confirmed reset did not reset the simulation clock")
 		_check(_api_client.session_token != token_before, "Confirmed reset did not issue a new session token")

@@ -1,7 +1,6 @@
-[gd_scene load_steps=4 format=3]
+[gd_scene load_steps=3 format=3]
 
 [ext_resource type="Script" path="res://scripts/mission_station.gd" id="1_station"]
-[ext_resource type="Script" path="res://scripts/station_visual.gd" id="2_visual"]
 
 [sub_resource type="RectangleShape2D" id="RectangleShape_station"]
 size = Vector2(48, 30)
@@ -14,15 +13,11 @@ script = ExtResource("1_station")
 [node name="StationCollision" type="CollisionShape2D" parent="."]
 shape = SubResource("RectangleShape_station")
 
-[node name="Visual" type="Node2D" parent="."]
-script = ExtResource("2_visual")
-
 [node name="NameLabel" type="Label" parent="."]
-offset_left = -96.0
+offset_left = -120.0
 offset_top = 20.0
-offset_right = 96.0
-offset_bottom = 42.0
-theme_override_colors/font_color = Color(0.9, 0.94, 1, 1)
-theme_override_font_sizes/font_size = 12
+offset_right = 120.0
+offset_bottom = 46.0
+theme_override_font_sizes/font_size = 13
 text = "Station"
 horizontal_alignment = 1

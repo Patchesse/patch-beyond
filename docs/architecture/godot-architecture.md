@@ -74,6 +74,10 @@ This update cadence is a presentation/transport choice; the Python engine
 places and processes event timestamps. The explicit Next Event button invokes
 one engine event step and keeps the current pause state.
 
+## Guided operations
+
+The [objective model](mission-objective-system.md) processes confirmed world and API events. The [station architecture](station-architecture.md) describes how the workstation views share that state. World, overlay, escape handling and menu visibility are coordinated by MissionControl.
+
 ## Localization and accessibility
 
 User-visible English labels use `tr()` keys backed by `locales/en.csv`. Future
