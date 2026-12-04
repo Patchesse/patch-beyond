@@ -47,6 +47,10 @@ all documentation changes. Tests do not establish scientific validation of a
 Voyager replica; they verify the small models and software behavior stated
 here.
 
+## Mission 00 verification
+
+Use the [gameplay matrix](gameplay-test-matrix.md), [workstation matrix](workstation-test-matrix.md) and [mission acceptance](mission-acceptance-tests.md) for the guided iteration. Headless evidence covers input, callbacks and state. Rendered captures provide layout evidence.
+
 ## Phase B checks and evidence
 
 ### Executed Python checks

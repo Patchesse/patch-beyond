@@ -136,7 +136,11 @@ def test_invalid_json_returns_the_common_error_envelope(api_url: str) -> None:
 def test_command_is_idempotent_and_completes_at_modeled_round_trip_time(
     api_url: str,
 ) -> None:
-    token, _ = _reset(api_url, distance_km=299_792.458, processing_seconds=0.25)
+    token, scenario = _reset(api_url, distance_km=299_792.458, processing_seconds=0.25)
+    assert scenario["state"]["link"]["distance_km"] == 299_792.458
+    assert scenario["state"]["link"]["one_way_s"] == 1.0
+    assert scenario["state"]["link"]["processing_s"] == 0.25
+    assert scenario["state"]["link"]["round_trip_s"] == 2.25
     command_body = {
         "request_id": "ui-command-1",
         "command_type": "request_telemetry",
@@ -165,7 +169,17 @@ def test_command_is_idempotent_and_completes_at_modeled_round_trip_time(
     assert conflict["error"]["code"] == "idempotency_conflict"
 
     _request(api_url, "POST", "/api/v1/simulation/next-event", body={}, token=token)
-    _request(api_url, "POST", "/api/v1/simulation/next-event", body={}, token=token)
+    status, processing = _request(
+        api_url, "POST", "/api/v1/simulation/next-event", body={}, token=token
+    )
+    assert status == 200
+    inbound = processing["data"]["state"]["commands"][0]
+    assert inbound["status"] == "response_in_transit"
+    assert inbound["response"] is None
+    assert inbound["result"] is None
+    status, early_telemetry = _request(api_url, "GET", "/api/v1/telemetry", token=token)
+    assert status == 200
+    assert early_telemetry["data"]["packets"] == []
     status, response = _request(
         api_url, "POST", "/api/v1/simulation/next-event", body={}, token=token
     )
@@ -186,6 +200,46 @@ def test_command_is_idempotent_and_completes_at_modeled_round_trip_time(
     status, events = _request(api_url, "GET", "/api/v1/events", token=token)
     assert status == 200
     assert events["data"]["count"] == 3
+
+
+@pytest.mark.parametrize("factor", [1, 10, 100, 1000, 10000])
+def test_round_trip_stays_fixed_across_clock_scales(api_url: str, factor: int) -> None:
+    token, _ = _reset(api_url)
+    _request(
+        api_url,
+        "POST",
+        "/api/v1/simulation/time-scale",
+        body={"factor": factor},
+        token=token,
+    )
+    _request(api_url, "POST", "/api/v1/simulation/resume", body={}, token=token)
+    _request(
+        api_url,
+        "POST",
+        "/api/v1/commands",
+        body={
+            "request_id": "scaled",
+            "command_type": "request_telemetry",
+            "parameters": {},
+        },
+        token=token,
+    )
+    _, before = _request(
+        api_url,
+        "POST",
+        "/api/v1/simulation/advance",
+        body={"real_seconds": 2.24 / factor},
+        token=token,
+    )
+    assert before["data"]["state"]["commands"][0]["response_time_s"] is None
+    _, after = _request(
+        api_url,
+        "POST",
+        "/api/v1/simulation/advance",
+        body={"real_seconds": 0.02 / factor},
+        token=token,
+    )
+    assert after["data"]["state"]["commands"][0]["response_time_s"] == 2.25
 
 
 def test_pause_scale_and_advance_use_virtual_engine_clock(api_url: str) -> None:

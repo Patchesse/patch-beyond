@@ -137,3 +137,67 @@ descartaron cambios.
 Completar el checklist manual y la revisión de accesibilidad, obtener la ERS
 autorizada antes de cambiar requisitos, y conservar la separación entre
 presentación Godot y autoridad científica Python.
+
+## Actualización visual y UX — 4 de diciembre de 2026
+
+La iteración posterior se describe en el [informe de operaciones guiadas de Fase B](phase-b-mission-operations-report.md).
+
+Esta actualización amplía y sustituye la limitación de inspección visual de
+una sola resolución anotada arriba. Los cambios continúan locales en
+`codex/phase-b-movement-fix`; no se hizo commit, merge ni push.
+
+### Causas visuales encontradas
+
+| Hallazgo | Causa | Corrección |
+|---|---|---|
+| El sidebar invadía el mapa | El panel se configuraba como rectángulo completo y sus offsets suponían un anclaje derecho que no estaba aplicado. | Anclar ambos lados al borde derecho; limitar su ancho y probar límites en cinco tamaños. |
+| Las métricas se cortaban en 720p | Dos tarjetas con ancho mínimo y sus márgenes excedían el ancho interior del panel compacto. | Una columna en el panel compacto, rejillas contenidas en el scroll y comprobación automatizada de desborde horizontal. |
+| El menú repetía “Resume” | Se renderizaba una acción en la lista y otra fija al pie del shell. | Eliminar la acción fija; cada vista mantiene una acción de volver apropiada. |
+| El gato tapaba el nombre de la consola | La etiqueta del mundo se ubicaba bajo Patchesse al activar la proximidad. | Ocultar la etiqueta redundante de la consola; el prompt contextual identifica la acción. |
+
+### Cambios
+
+- Se añadieron un tema Godot central, colores semánticos, estados de botones y
+  campos, foco visible, tamaño lógico inicial 1280×720 y migración de opciones
+  guardadas de resolución.
+- Se organizó el HUD en header, sidebar científica desplazable, prompt
+  contextual y barra inferior independiente. Menú, terminal y telemetría usan
+  sus paneles y contenedores propios.
+- Se incorporaron fondo original de instalación ficticia y sprite sheet
+  provisional de Patchesse; no se modificó el motor científico Python ni se
+  eliminó ninguna colisión.
+- Se añadió `client/godot/tests/visual_capture_test.gd` y capturas en
+  `docs/verification/screenshots/`. El runner comprueba el layout y captura la
+  API conectada si encuentra una instancia local nueva.
+- Los documentos de diseño, procedencia y layout están en `docs/design/`.
+
+### Verificación de esta actualización
+
+| Comprobación | Resultado |
+|---|---|
+| Importación/editor headless, Godot 4.7.2 | PASS; recursos, traducción y scripts importados. Godot emitió `Safe save failed` al guardar preferencias del editor en el perfil aislado; no hubo errores de importación ni de carga de scripts. |
+| Escena principal headless (`--quit-after 8`) | PASS, código 0. |
+| Capturas de ventana 1280×720, 1366×768, 1600×900, 1920×1080 y 2560×1440 | PASS; el runner confirmó límites del HUD y rejillas. |
+| Fullscreen y vistas de prompt, menú, controles, ajustes, terminal, telemetría y reinicio | PASS; fullscreen verificado en el monitor disponible a 1920×1080. |
+| `movement_smoke_test.gd` | PASS: cambio real de posición, WASD, flechas, diagonal, colisión, estación, recuperación de UI, reloj y API. |
+| `phase_b_functional_test.gd` | PASS: HUD, ajustes y controles, atajos, terminal, pausa/escala, telemetría, round trip y reset con confirmación. |
+| `pytest -q` | PASS: 85 pruebas en 5.01 s, incluidas ocho pruebas de API local. El primer intento sandbox bloqueó sockets; la repetición autorizada usó loopback `127.0.0.1`. |
+
+### Limitaciones restantes
+
+- No se comprobó manualmente el teclado físico, lector de pantalla, UI scale
+  0.8/1.0/1.5, alto contraste ni redimensionamiento interactivo; véase
+  [`manual-gameplay-checklist.md`](../verification/manual-gameplay-checklist.md).
+- Fullscreen solo se observó a 1920×1080. Las otras dimensiones fueron
+  capturas en ventana; Godot mantuvo viewport lógico 1280×720 y escaló el
+  CanvasItem con aspecto conservado.
+- El fondo es una ilustración única con colisiones independientes, no un
+  `TileMapLayer`; 16×16 es la referencia de escala para piezas modulares
+  futuras, no un tileset existente.
+- Los recursos visuales y Patchesse continúan provisionales hasta aprobación
+  artística. El adjunto recibido no incluía imágenes de referencia; la
+  dirección aplicada parte del texto del brief. La procedencia se documenta en
+  `docs/design/asset-licenses.md`.
+- El diálogo de reinicio se implementó como un modal `Control` con el tema
+  compartido y Cancelar enfocado por defecto. Su uso con teclado y lector de
+  pantalla aún requiere revisión manual.

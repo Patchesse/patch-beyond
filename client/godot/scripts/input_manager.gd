@@ -26,7 +26,14 @@ const GAMEPLAY_ACTIONS := [
 ]
 
 const CONFIG_PATH := "user://settings.cfg"
-const RESOLUTIONS := [Vector2i(960, 640), Vector2i(1280, 720), Vector2i(1600, 900)]
+const RESOLUTIONS := [
+	Vector2i(960, 640),
+	Vector2i(1280, 720),
+	Vector2i(1366, 768),
+	Vector2i(1600, 900),
+	Vector2i(1920, 1080),
+	Vector2i(2560, 1440),
+]
 
 var _config := ConfigFile.new()
 var _capture_action := ""
@@ -143,7 +150,7 @@ func set_ui_scale(scale: float) -> void:
 
 
 func get_resolution_index() -> int:
-	return int(_config.get_value("display", "resolution_index", 0))
+	return int(_config.get_value("display", "resolution_index", 1))
 
 
 func is_fullscreen() -> bool:
@@ -200,11 +207,27 @@ func _load_preferences() -> void:
 	if error != OK:
 		_apply_display_preferences()
 		return
+	_migrate_resolution_preference()
 	for action in DEFAULT_BINDINGS:
 		var stored: Variant = _config.get_value("controls", action, null)
 		if stored is Array and not stored.is_empty():
 			_apply_keys(action, stored)
 	_apply_display_preferences()
+
+
+func _migrate_resolution_preference() -> void:
+	var version := int(_config.get_value("display", "resolution_index_version", 1))
+	if version >= 2:
+		return
+	var old_resolutions := [Vector2i(960, 640), Vector2i(1280, 720), Vector2i(1600, 900)]
+	var old_index := int(_config.get_value("display", "resolution_index", 1))
+	if old_index >= 0 and old_index < old_resolutions.size():
+		var previous_size: Vector2i = old_resolutions[old_index]
+		var migrated_index := RESOLUTIONS.find(previous_size)
+		if migrated_index >= 0:
+			_config.set_value("display", "resolution_index", migrated_index)
+	_config.set_value("display", "resolution_index_version", 2)
+	_config.save(_config_path)
 
 
 func _apply_display_preferences() -> void:

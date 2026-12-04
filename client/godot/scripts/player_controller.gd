@@ -10,6 +10,8 @@ signal nearby_station_changed(station: Node2D)
 @export var crouch_speed := 78.0
 @export var jump_duration := 0.36
 @export var jump_visual_height := 18.0
+@export var acceleration := 2900.0
+@export var deceleration := 3400.0
 
 @onready var interaction_area: Area2D = $InteractionArea
 @onready var placeholder: PatchessePlaceholder = $PatchessePlaceholder
@@ -19,23 +21,42 @@ var _nearest_station: Node2D
 var _controls_enabled := true
 var _jump_remaining := 0.0
 var _jump_button_down := false
+var _interaction_remaining := 0.0
 
 
 func set_controls_enabled(enabled: bool) -> void:
 	_controls_enabled = enabled
-	if not enabled:
+	if enabled:
+		_interaction_remaining = 0.0
+	else:
 		velocity = Vector2.ZERO
 		_jump_remaining = 0.0
 		_jump_button_down = false
-		placeholder.set_motion(Vector2.ZERO, "idle")
+		if _interaction_remaining <= 0.0:
+			placeholder.set_motion(Vector2.ZERO, "idle")
+
+
+func play_interaction() -> void:
+	_interaction_remaining = 0.56
+	placeholder.set_motion(Vector2.ZERO, "interact")
 
 
 func is_station_in_range(station: Node) -> bool:
 	return _nearest_station == station
 
 
+func get_nearest_station() -> Node2D:
+	return _nearest_station
+
+
 func _physics_process(delta: float) -> void:
-	var direction := _input_manager.get_movement_vector() if _controls_enabled else Vector2.ZERO
+	_interaction_remaining = maxf(0.0, _interaction_remaining - delta)
+	var interacting := _interaction_remaining > 0.0
+	var direction := (
+		_input_manager.get_movement_vector()
+		if _controls_enabled and not interacting
+		else Vector2.ZERO
+	)
 	var crouching := _controls_enabled and _input_manager.action_pressed("crouch")
 	var sprinting := (
 		_controls_enabled
@@ -59,7 +80,13 @@ func _physics_process(delta: float) -> void:
 		movement_mode = "run"
 	if _jump_remaining > 0.0:
 		movement_mode = "jump"
-	velocity = direction * selected_speed
+	if interacting:
+		movement_mode = "interact"
+	if not _controls_enabled or interacting or _input_manager.is_text_entry_focused():
+		velocity = Vector2.ZERO
+	else:
+		var rate := acceleration if direction != Vector2.ZERO else deceleration
+		velocity = velocity.move_toward(direction * selected_speed, rate * delta)
 	move_and_slide()
 	_update_nearest_station()
 	var jump_progress := 1.0 - (_jump_remaining / jump_duration)
@@ -73,6 +100,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		and _nearest_station != null
 		and _input_manager.event_is_action_pressed(event, "interact")
 	):
+		play_interaction()
 		interaction_requested.emit(_nearest_station)
 		get_viewport().set_input_as_handled()
 

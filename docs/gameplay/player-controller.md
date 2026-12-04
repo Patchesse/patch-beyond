@@ -55,6 +55,8 @@ frames advance at state-specific intervals. The floor shadow remains grounded
 while only the drawn body rises. This is temporary original geometric art,
 not the approved final Patchesse design.
 
+The current controller approaches the configured target velocity with exported acceleration and deceleration. Focused text fields and station overlays stop the body immediately. The visual jump leaves the collision shape unchanged. See [collision architecture](collision-architecture.md) for the new facility geometry.
+
 ## Automated evidence
 
 `tests/movement_smoke_test.gd` drives keyboard events through a live

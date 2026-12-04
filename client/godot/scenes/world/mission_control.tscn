@@ -9,49 +9,71 @@
 [ext_resource type="PackedScene" path="res://scenes/ui/telemetry_dashboard.tscn" id="7_telemetry"]
 [ext_resource type="Script" path="res://scripts/game_menu.gd" id="8_game_menu"]
 
-[sub_resource type="RectangleShape2D" id="Wall_horizontal"]
-size = Vector2(960, 32)
-
-[sub_resource type="RectangleShape2D" id="Wall_vertical"]
-size = Vector2(32, 576)
+[ext_resource type="Script" path="res://scripts/facility_layout.gd" id="9_layout"]
+[ext_resource type="Script" path="res://scripts/facility_door.gd" id="10_door"]
 
 [node name="MissionControl" type="Node2D"]
 script = ExtResource("1_main")
+y_sort_enabled = true
 
 [node name="RoomArt" type="Node2D" parent="."]
 script = ExtResource("2_room_art")
 
-[node name="Walls" type="StaticBody2D" parent="."]
-collision_layer = 1
+[node name="FacilityLayout" type="Node2D" parent="."]
+script = ExtResource("9_layout")
 
-[node name="North" type="CollisionShape2D" parent="Walls"]
-position = Vector2(480, 16)
-shape = SubResource("Wall_horizontal")
+[node name="CommunicationsDoor" type="StaticBody2D" parent="."]
+position = Vector2(480, 598)
+script = ExtResource("10_door")
 
-[node name="South" type="CollisionShape2D" parent="Walls"]
-position = Vector2(480, 624)
-shape = SubResource("Wall_horizontal")
+[node name="TelemetryDoor" type="StaticBody2D" parent="."]
+position = Vector2(906, 194)
+script = ExtResource("10_door")
 
-[node name="West" type="CollisionShape2D" parent="Walls"]
-position = Vector2(16, 320)
-shape = SubResource("Wall_vertical")
+[node name="NavigationDoor" type="StaticBody2D" parent="."]
+position = Vector2(550, 130)
+script = ExtResource("10_door")
 
-[node name="East" type="CollisionShape2D" parent="Walls"]
-position = Vector2(944, 320)
-shape = SubResource("Wall_vertical")
+[node name="EngineeringDoor" type="StaticBody2D" parent="."]
+position = Vector2(550, 656)
+rotation = 1.5707963
+script = ExtResource("10_door")
 
 [node name="ComputerStation" parent="." instance=ExtResource("4_station")]
-position = Vector2(260, 230)
+position = Vector2(480, 326)
+show_name_label = false
 station_id = "terminal"
 title_key = "UI_STATION_COMPUTER"
 
 [node name="TelemetryStation" parent="." instance=ExtResource("4_station")]
-position = Vector2(700, 230)
+position = Vector2(820, 112)
 station_id = "telemetry"
 title_key = "UI_STATION_TELEMETRY"
 
+[node name="Reception" parent="." instance=ExtResource("4_station")]
+position = Vector2(321, 630)
+station_id = "reception"
+title_key = "REC-01 · Reception"
+show_name_label = false
+
+[node name="MissionDesk" parent="." instance=ExtResource("4_station")]
+position = Vector2(184, 420)
+station_id = "control"
+title_key = "MCC-01 · Mission Control"
+
+[node name="NavigationDesk" parent="." instance=ExtResource("4_station")]
+position = Vector2(475, 104)
+station_id = "navigation"
+title_key = "NAV-01 · Navigation"
+
+[node name="EngineeringDesk" parent="." instance=ExtResource("4_station")]
+position = Vector2(730, 610)
+station_id = "engineering"
+title_key = "ENG-01 · Engineering"
+show_name_label = false
+
 [node name="Player" parent="." instance=ExtResource("3_player")]
-position = Vector2(480, 420)
+position = Vector2(343, 665)
 
 [node name="UI" type="CanvasLayer" parent="."]
 

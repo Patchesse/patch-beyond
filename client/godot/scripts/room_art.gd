@@ -1,30 +1,35 @@
 extends Node2D
 
-func _draw() -> void:
-	var floor_a := Color("202c43")
-	var floor_b := Color("24334c")
-	var wall := Color("33415b")
-	var seam := Color("182237")
-	draw_rect(Rect2(0, 0, 960, 640), floor_a)
-	for row in range(2, 38):
-		for column in range(0, 60):
-			if (row + column) % 2 == 0:
-				draw_rect(Rect2(column * 16, row * 16, 16, 16), floor_b)
-	for x in range(0, 961, 16):
-		draw_line(Vector2(x, 32), Vector2(x, 608), seam, 1.0)
-	for y in range(32, 609, 16):
-		draw_line(Vector2(32, y), Vector2(928, y), seam, 1.0)
-	draw_rect(Rect2(0, 0, 960, 32), wall)
-	draw_rect(Rect2(0, 608, 960, 32), wall)
-	draw_rect(Rect2(0, 32, 32, 576), wall)
-	draw_rect(Rect2(928, 32, 32, 576), wall)
-	draw_rect(Rect2(70, 60, 260, 76), Color("182338"))
-	draw_rect(Rect2(78, 68, 244, 60), Color("31516a"))
-	draw_rect(Rect2(80, 70, 240, 4), Color("70c8d0"))
-	draw_rect(Rect2(680, 62, 190, 6), Color("62718c"))
-	draw_rect(Rect2(680, 76, 130, 4), Color("465975"))
-	draw_rect(Rect2(680, 88, 160, 4), Color("465975"))
-	draw_rect(Rect2(688, 548, 210, 28), Color("182338"))
-	draw_rect(Rect2(696, 556, 34, 12), Color("d78cff"))
-	draw_rect(Rect2(742, 556, 34, 12), Color("63d6d0"))
-	draw_rect(Rect2(788, 556, 34, 12), Color("ffd36e"))
+const FACILITY_BACKGROUND: Texture2D = preload(
+	"res://assets/environment/phase_b_facility_background.png"
+)
+const WORLD_SIZE := Vector2(1280.0, 720.0)
+
+
+func _ready() -> void:
+	var background := Sprite2D.new()
+	background.name = "FacilityBackground"
+	background.texture = FACILITY_BACKGROUND
+	background.centered = false
+	background.position = Vector2.ZERO
+	background.scale = WORLD_SIZE / Vector2(FACILITY_BACKGROUND.get_size())
+	background.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	background.z_index = -100
+	add_child(background)
+	_add_depth_region(Rect2(211, 186, 487, 110), 285.0)
+	_add_depth_region(Rect2(600, 565, 298, 40), 600.0)
+
+
+func _add_depth_region(region: Rect2, foot_y: float) -> void:
+	var foreground := Sprite2D.new()
+	var pixel_scale := WORLD_SIZE / Vector2(FACILITY_BACKGROUND.get_size())
+	foreground.texture = FACILITY_BACKGROUND
+	foreground.centered = false
+	foreground.region_enabled = true
+	foreground.region_rect = Rect2(region.position / pixel_scale, region.size / pixel_scale)
+	foreground.region_filter_clip_enabled = true
+	foreground.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	foreground.scale = pixel_scale
+	foreground.position = Vector2(region.position.x, foot_y)
+	foreground.offset.y = (region.position.y - foot_y) / pixel_scale.y
+	get_parent().add_child.call_deferred(foreground)

@@ -3,10 +3,13 @@ class_name VirtualCommandTerminal
 
 signal command_submitted(command_type: String, parameters: Dictionary)
 signal close_requested
+signal acknowledge_link
+signal next_event_requested
+signal clock_action_requested(action: String, factor: float)
 
-@onready var _transcript: RichTextLabel = $Panel/Margin/Column/Transcript
+@onready var _transcript: RichTextLabel = $Panel/Margin/Column/ContentSplit/Transcript
 @onready var _entry: LineEdit = $Panel/Margin/Column/Entry
-@onready var _help: Label = $Panel/Margin/Column/Help
+@onready var _help: Label = $Panel/Margin/Column/ContentSplit/CatalogScroll/Help
 
 var _last_command_state: Dictionary = {}
 var _command_catalog: Array[Dictionary] = []
@@ -14,6 +17,17 @@ var _catalog_by_name: Dictionary = {}
 var _command_history: Array[String] = []
 var _history_index := -1
 var _submission_pending := false
+var _training_monitors: HBoxContainer
+var _link_monitor: Label
+var _signal_monitor: Label
+var _guide_monitor: Label
+var _acknowledge: Button
+var _next_event: Button
+var _insert: Button
+var _suggestion := ""
+var _pause: Button
+var _resume: Button
+var _scale: OptionButton
 
 
 func _ready() -> void:
@@ -24,6 +38,136 @@ func _ready() -> void:
 	$Panel/Margin/Column/CloseButton.text = tr("UI_CLOSE")
 	$Panel/Margin/Column/CloseButton.pressed.connect(func() -> void: close_requested.emit())
 	_show_catalog_help()
+	_build_training_monitors()
+
+
+func _build_training_monitors() -> void:
+	var column := $Panel/Margin/Column
+	_training_monitors = HBoxContainer.new()
+	_training_monitors.add_theme_constant_override("separation", 10)
+	column.add_child(_training_monitors)
+	column.move_child(_training_monitors, 1)
+	_link_monitor = _add_monitor("Link status")
+	_signal_monitor = _add_monitor("Signal propagation")
+	_guide_monitor = _add_monitor("Operational guidance")
+	var link_column := _link_monitor.get_parent().get_parent()
+	_acknowledge = Button.new()
+	_acknowledge.text = "Acknowledge link"
+	_acknowledge.pressed.connect(func() -> void: acknowledge_link.emit())
+	link_column.add_child(_acknowledge)
+	var signal_column := _signal_monitor.get_parent().get_parent()
+	_next_event = Button.new()
+	_next_event.text = "Next Event"
+	_next_event.pressed.connect(func() -> void: next_event_requested.emit())
+	signal_column.add_child(_next_event)
+	var ops := HBoxContainer.new()
+	column.add_child(ops)
+	column.move_child(ops, 2)
+	ops.visible = false
+	_training_monitors.visibility_changed.connect(func() -> void: ops.visible = _training_monitors.visible)
+	_pause = _add_operation_button(ops, "Pause clock", func() -> void: clock_action_requested.emit("pause", 0.0))
+	_resume = _add_operation_button(ops, "Resume clock", func() -> void: clock_action_requested.emit("resume", 0.0))
+	_scale = OptionButton.new()
+	for factor in [1.0, 10.0, 100.0, 1000.0, 10000.0]:
+		_scale.add_item("Clock ×%d" % int(factor))
+		_scale.set_item_metadata(_scale.item_count - 1, factor)
+	_scale.item_selected.connect(func(index: int) -> void:
+		clock_action_requested.emit("scale", float(_scale.get_item_metadata(index)))
+	)
+	ops.add_child(_scale)
+	_insert = _add_operation_button(ops, "Insert suggested command", _insert_command)
+	_training_monitors.hide()
+
+
+func _add_operation_button(parent: Control, label: String, action: Callable) -> Button:
+	var button := Button.new()
+	button.text = label
+	button.custom_minimum_size.y = 36
+	button.pressed.connect(action)
+	parent.add_child(button)
+	return button
+
+
+func _insert_command() -> void:
+	if _insert.disabled:
+		return
+	_entry.text = _suggestion
+	_entry.caret_column = _entry.text.length()
+	_entry.grab_focus()
+
+
+func _add_monitor(title: String) -> Label:
+	var surface := PanelContainer.new()
+	surface.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_training_monitors.add_child(surface)
+	var column := VBoxContainer.new()
+	surface.add_child(column)
+	var heading := Label.new()
+	heading.text = title
+	heading.add_theme_color_override("font_color", Color("62dceb"))
+	column.add_child(heading)
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(0, 130)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	column.add_child(scroll)
+	var content := Label.new()
+	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	content.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	content.add_theme_font_size_override("font_size", 14)
+	scroll.add_child(content)
+	return content
+
+
+func update_training(state: Dictionary, instructions: String, at_com: bool, suggestion: String) -> void:
+	_training_monitors.visible = at_com
+	$Panel/Margin/Column/Title.text = "COM-01 · Communications" if at_com else tr("UI_TERMINAL")
+	if not at_com:
+		return
+	var link: Dictionary = state.get("link", {})
+	var simulation: Dictionary = state.get("simulation", {})
+	_suggestion = suggestion
+	_insert.disabled = suggestion.is_empty() or not _catalog_by_name.has(suggestion) or _submission_pending
+	_acknowledge.disabled = link.is_empty()
+	_next_event.disabled = int(simulation.get("pending_event_count", 0)) == 0
+	_pause.disabled = simulation.get("status") != "running"
+	_resume.disabled = simulation.get("status") != "paused"
+	_scale.disabled = simulation.is_empty()
+	for index in range(_scale.item_count):
+		if is_equal_approx(float(_scale.get_item_metadata(index)), float(simulation.get("time_scale", 1.0))):
+			_scale.select(index)
+	if _guide_monitor.text != instructions:
+		_guide_monitor.text = instructions
+	_link_monitor.text = "Local link unavailable"
+	_signal_monitor.text = "Earth → Spacecraft → Earth\nAwaiting a virtual command"
+	if link.is_empty():
+		return
+	_link_monitor.text = "%s → %s\nLocal link connected\n%.3f km · %.3f s one way\n%.3f s processing · %.3f s round trip" % [
+		link["ground_station"], link["target"], link["distance_km"], link["one_way_s"],
+		link["processing_s"], link["round_trip_s"],
+	]
+	_link_monitor.text += "\nVirtual link: training model ready · Calculated timing"
+	var commands: Array = state.get("commands", [])
+	if commands.is_empty():
+		return
+	var command: Dictionary = commands.back()
+	var phase := {
+		"in_transit": "Earth → outbound → Spacecraft",
+		"processing": "Earth · Spacecraft processing",
+		"response_in_transit": "Earth ← inbound ← Spacecraft",
+		"completed": "Earth · Response received",
+		"rejected": "Earth · Rejection received",
+	}
+	_signal_monitor.text = "%s\nSent %.3f s · target arrival %.3f s\nProcessing %.3f s · virtual clock %.3f s\nPending events %d" % [
+		phase.get(command.get("status"), "Awaiting confirmed phase"),
+		command["submission_time_s"], command["scheduled_arrival_time_s"], link["processing_s"],
+		simulation["current_time_s"], simulation["pending_event_count"],
+	]
+	if command.get("response_time_s") != null:
+		_signal_monitor.text += "\nReturn received %.3f s" % float(command["response_time_s"])
+	elif command.get("status") == "response_in_transit":
+		var scheduled: Variant = simulation.get("next_scheduled_event")
+		if scheduled is Dictionary and scheduled.get("event_type") == "communication.response_arrival":
+			_signal_monitor.text += "\nNext return event %.3f s" % float(scheduled["scheduled_time_s"])
 
 
 func focus_entry() -> void:
@@ -205,6 +349,7 @@ func _show_catalog_help() -> void:
 		lines.append("  %s: %s" % [tr("UI_COMMAND_OPTIONAL"), _format_parameters(definition.get("optional_parameters", []))])
 		lines.append("  %s: %s" % [tr("UI_COMMAND_EXAMPLE"), str(definition.get("valid_example", ""))])
 		lines.append("  %s: %s" % [tr("UI_COMMAND_EXPECTED"), str(definition.get("expected_response", ""))])
+		lines.append("  Check the parameter count and allowed values if the command is rejected.")
 	_help.text = "\n".join(lines)
 
 

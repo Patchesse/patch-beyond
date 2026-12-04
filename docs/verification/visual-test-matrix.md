@@ -1,0 +1,69 @@
+# Matriz de verificación visual — Phase B
+
+## Capturas y layout
+
+La iteración Mission 00 agrega capturas de [Reception](screenshots/training-reception.png),
+[puerta cerrada](screenshots/training-door-closed.png), [puerta abierta](screenshots/training-door-open.png),
+[COM](screenshots/training-com.png), [TLM](screenshots/training-telemetry.png),
+[NAV con un enlace activo](screenshots/training-nav-connected.png),
+[ENG](screenshots/training-eng-connected.png), [MCC](screenshots/workstation-control.png)
+y [pantalla de finalización](screenshots/training-complete.png).
+El [texto largo de prueba](screenshots/training-long-copy-layout.png) comprueba el ajuste
+del sidebar con contenido extendido. La traducción completa de las nuevas vistas sigue pendiente.
+
+Ejecutor: `client/godot/tests/visual_capture_test.gd`, Godot
+4.7.2.stable. El script inicia la escena gráfica, guarda PNG y falla si el
+header, sidebar o barra inferior salen del viewport, o si una rejilla del
+sidebar rebasa horizontalmente el área de scroll. Las imágenes se inspeccionan
+visualmente después de cada captura.
+
+| Tamaño solicitado | Ventana/captura | Resultado | Evidencia |
+|---|---|---|---|
+| 1280 × 720 | Ventana | PASS; viewport lógico 1280 × 720. | [Main 1280×720](screenshots/main-windowed-1280x720.png) |
+| 1366 × 768 | Ventana | PASS; cliente reportó 1366 × 768 y captura 1365 × 768 por redondeo del gestor de ventanas. | [Main 1366×768](screenshots/main-windowed-1366x768.png) |
+| 1600 × 900 | Ventana | PASS; sin elementos HUD fuera de límites. | [Main 1600×900](screenshots/main-windowed-1600x900.png) |
+| 1920 × 1080 | Ventana | PASS; sin elementos HUD fuera de límites. | [Main 1920×1080](screenshots/main-windowed-1920x1080.png) |
+| 2560 × 1440 | Ventana | PASS; sin elementos HUD fuera de límites. | [Main 2560×1440](screenshots/main-windowed-2560x1440.png) |
+| 1920 × 1080 | Pantalla completa del monitor disponible | PASS; esta es la única resolución fullscreen observada en esta máquina. | [Fullscreen](screenshots/main-fullscreen-current-display.png) |
+
+Capturas complementarias a 1280 × 720:
+
+- [Prompt real de la estación](screenshots/interaction-prompt.png)
+- [HUD conectado a la API local](screenshots/main-api-connected.png)
+- [Menú](screenshots/game-menu.png), [controles](screenshots/controls-settings.png)
+  y [ajustes de pantalla](screenshots/display-settings.png)
+- [Terminal desconectada](screenshots/command-terminal-disconnected.png) y
+  [telemetría sin datos](screenshots/telemetry-empty.png)
+- [Confirmación de reinicio](screenshots/reset-confirmation.png)
+
+La captura de HUD conectado se produce solo si el ejecutor encuentra una API
+local nueva en `127.0.0.1:8765`. Las capturas de terminal y telemetría vacías
+son deliberadas para comprobar su estado sin datos; la integración de API con
+valores reales se valida aparte mediante la prueba funcional.
+
+## Observaciones
+
+- La vista usa un fondo 16:9 sin deformarlo, el personaje conserva su tamaño
+  visual relativo y las colisiones permanecen como nodos separados del arte.
+- El prompt contextual aparece en una franja independiente de la barra de
+  controles. La etiqueta redundante de la consola central se ocultó para que
+  Patchesse no la cubra al acercarse.
+- El sidebar usa scroll vertical en 720p; las rejillas internas se mantienen
+  dentro de su viewport y no requieren reducir el texto.
+- La confirmación de reinicio usa un modal `Control` de la misma paleta; Cancelar
+  recibe el foco inicial y Escape cierra primero el diálogo.
+- No se vieron paneles fuera del viewport ni desbordes horizontales en las
+  regiones verificadas. El contenido vertical del sidebar y los paneles se
+  desplaza en lugar de solaparse.
+
+## Pendiente de validación manual
+
+- Teclado y ratón físicos, navegación completa por foco y movimiento mientras
+  una ventana de juego está visible.
+- Escala de interfaz 0.8/1.0/1.5, lectores de pantalla, alto contraste y
+  auditoría formal WCAG.
+- Pantalla completa en monitores distintos a 1920 × 1080 y arrastre/redimensión
+  manual de ventana mientras el juego está abierto.
+- Aprobación artística de los recursos generados provisionalmente.
+- Comparación contra las imágenes de referencia del desarrollador; el archivo
+  adjunto recibido contenía texto, pero no imágenes.
