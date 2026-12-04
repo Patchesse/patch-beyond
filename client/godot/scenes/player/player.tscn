@@ -14,7 +14,9 @@ radius = 42.0
 collision_layer = 1
 collision_mask = 1
 script = ExtResource("1_player")
-move_speed = 145.0
+walk_speed = 145.0
+sprint_speed = 235.0
+crouch_speed = 78.0
 motion_mode = 1
 
 [node name="BodyCollision" type="CollisionShape2D" parent="."]
@@ -32,7 +34,8 @@ monitoring = true
 shape = SubResource("CircleShape_interaction")
 
 [node name="Camera2D" type="Camera2D" parent="."]
-position_smoothing_enabled = false
+position_smoothing_enabled = true
+position_smoothing_speed = 5.0
 limit_left = 0
 limit_top = 0
 limit_right = 960

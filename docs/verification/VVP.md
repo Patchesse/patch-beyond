@@ -67,25 +67,22 @@ checks validate only the documented generic simulation and adapter contract.
 | Loopback boundary | Server construction rejects a non-loopback bind; tests talk only to `127.0.0.1`. | `tests/integration/test_local_api.py`; no OS-level packet capture was run. |
 | Ruff, mypy, dependency check, CLI | Format/lint/type checks, `pip check`, and CLI demonstration. | Exact final executions in `docs/research/phase-b-report.md`. |
 
-### Godot checks not executable here
+### Executed Godot checks
 
-No Godot executable was found on `PATH` or in the checked Windows installation
-directories. The project has not been imported, parsed, or drawn by the Godot
-engine in this environment. These checks are therefore **pending**, not
-passed:
+Godot 4.7.2 was found at `C:\Tools\Godot\`. The project import and two
+live-scene scripts were run. Each API integration script used a fresh local
+Python process/session on `127.0.0.1`.
 
-- Godot headless project import and main-scene launch.
-- Player movement normalization, collisions, and station interaction.
-- HTTPRequest timeout and safe-read retry behavior in the actual engine.
-- Godot-to-Python connection, reset, command, event advance, and telemetry UI.
-- Visual layout, keyboard focus, localization import, and accessibility review.
+| Check | Command / evidence | Result and scope |
+|---|---|---|
+| Project import and translation import | `Godot_v4.7.2-stable_win64_console.exe --headless --path client/godot --editor --quit` | Exit 0; scripts/classes scanned and `en.csv` imported. It logged a safe-save warning for editor preferences in the isolated environment, but no project import or script load error. |
+| Main scene startup | `Godot_v4.7.2-stable_win64_console.exe --headless --path client/godot --quit-after 8` | Run after the final code pass; see current stabilization report. This does not verify physical display output. |
+| Movement smoke | `--script res://tests/movement_smoke_test.gd` with a new API process | PASS: WASD/arrows, actual position deltas, diagonal normalization, speed modes, visual jump return, walls, station interaction, UI recovery, and movement while Python is paused. |
+| Functional UI/API | `--script res://tests/phase_b_functional_test.gd` with a separate new API process | PASS: live scene and HUD controls, menu/settings/rebinding, text focus/Escape, F1–F4, station prompts, pause/resume, all scale presets/custom, command catalog, 2.25 s round trip, telemetry metadata, reset confirmation, and quit signal. |
+| Graphical startup observation | Godot GUI at default resolution with a fresh API service | Observed room, player, stations, HUD, and compact controls guide. Connect displayed live paused time, scale, pending count, and mission status; menu and mission view displayed the same backend state. Continuous manual movement, alternative resolutions, and accessibility remain pending. |
 
-When Godot 4 is available, run:
-
-```bash
-godot --headless --path client/godot --editor --quit
-godot --headless --path client/godot --quit-after 5
-```
-
-Then complete the manual checklist in `docs/research/phase-b-report.md`.
-Headless checks do not replace observing the graphical application.
+The editor scan could not safely save all editor preferences in the isolated
+profile environment. Project import still completed with exit 0. This warning
+is not a failed GDScript import. Headless tests do not replace the remaining
+manual checklist at
+`docs/verification/manual-gameplay-checklist.md`.

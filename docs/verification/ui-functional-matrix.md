@@ -1,0 +1,38 @@
+# Godot interactive-control functional matrix — Phase B
+
+This matrix lists every current interactive Godot control and shortcut found
+in the HUD, menu, terminal, telemetry dashboard, and player. “Verified” refers
+to the named automated Godot test in this checkout; it does not imply a
+complete accessibility or manual visual review.
+
+| Control | Scene / location | Signal or input path → behavior | Backend / precondition | Test result |
+|---|---|---|---|---|
+| Connect to API | `MissionHUD/ConnectButton` | `pressed` → `MissionControl._connect_to_api()` → health, then bootstrap reset only when no session exists. | Local API; no prior client token needed only for bootstrap. Existing active session without this token is reported. | Verified: functional test connects a fresh service and checks paused initial state. |
+| Pause | `MissionHUD/PauseButton`, P | `pressed` / `toggle_simulation_pause` → `_pause_simulation()` / `_toggle_simulation_pause()`. | Active authenticated session and running clock. Disabled while paused, disconnected, or busy. | Verified: Pause changes Python state to paused; P is blocked while text input has focus. |
+| Resume | `MissionHUD/ResumeButton`, P | `pressed` / `toggle_simulation_pause` → `_resume_simulation()` / `_toggle_simulation_pause()`. | Active session and paused clock. Disabled while running, disconnected, or busy. | Verified: Resume changes Python state to running. |
+| Next event | `MissionHUD/NextEventButton` | `pressed` → `_step_next_event()` → one Python event. | Active session, pending event, not busy. Disabled if no event is queued. | Verified: event times 1.00, 1.25, and 2.25 s; remains paused. |
+| Time-scale presets | `MissionHUD/TimeScalePresets` | `item_selected` → `_on_speed_selected()` → `speed_requested` → API scale route. Values: 1, 10, 100, 1000, 10000. | Active session; disabled while disconnected/busy. | Verified: functional test asserts every preset in Python state. |
+| Custom time scale | `MissionHUD/CustomTimeScale` + Apply scale | SpinBox edits factor; Apply `pressed` emits `speed_requested`. | API accepts 0.01–10000. Active session required. | Verified: custom 10000x applied; selector defaults to 1x. |
+| Telemetry | HUD button, F3, menu action, nearby station E | `telemetry_requested` / station signal / menu action → `_open_dashboard()`. | Dashboard opens without fabricating values; request requires session. F3 is a global access shortcut; E requires proximity. | Verified: HUD, F3, and nearby station flows; dashboard request and returned metadata. |
+| Command terminal | HUD button, F4, menu action, nearby station E | `terminal_requested` / station signal / menu action → `_open_terminal()`. | Terminal opens locally; submission requires session and Python command catalog. F4 is a global shortcut; E requires proximity. | Verified: HUD, F4, nearby station, catalog, request command, completion, 2.25 s response. |
+| Mission information | HUD button, F2, menu action, nearby configured station E | `mission_requested` / station / menu → menu mission view. | Uses latest API state when available; E requires proximity. F2 is a global shortcut. | Verified: F2 opens mission information; station proximity is verified by movement test. |
+| Help | HUD button, F1, menu action | `help_requested` / `open_help` → menu help; F1 hides compact guide until close. | Reads active input bindings. | Verified: F1 open/close and guide restoration. |
+| Game menu | HUD button, Escape | `menu_requested` / `open_menu` → menu; Escape closes active overlay/menu first. | Blocks player movement only. Does not pause the Python clock. | Verified: menu/resume and Escape closure with a focused terminal. |
+| Menu Resume / close | `GameMenu/MenuAction_resume`, shell `ResumeButton` | `pressed` → `MissionGameMenu.close_menu()`. | Menu visible. | Verified: returns to gameplay and restores movement. |
+| Menu Controls / Back | `GameMenu/MenuAction_controls`, `MenuAction_menu` | `pressed` → controls view / main menu. | Local. | Verified: opens controls view. |
+| Rebind buttons | `GameMenu/Rebind_<action>` | `pressed` → `InputManager.request_binding()`; next unique key is persisted. | Local; Escape cancels without closing the controls view; duplicate key reports a conflict. | Verified: Escape cancel, W reassigned to F12 and persisted; default restoration checked. |
+| Restore defaults | `GameMenu/MenuAction_restore_bindings` | `pressed` → restore Input Map and local preferences. | Local. | Verified: restores `W / Up` for move up and test restores the user's original test bindings afterward. |
+| Menu Settings / resolution | `GameMenu/MenuAction_settings`, `ResolutionSelector` | menu action → settings view; `item_selected` → `set_display_resolution()`. | Local display backend. Options 960×640, 1280×720, 1600×900. | Verified headlessly: selection changes and preference index updates. |
+| Window mode | `GameMenu/WindowModeSelector` | `item_selected` → `set_display_mode()`. | Local display backend; windowed/fullscreen. | Verified headlessly; restore to original mode after assertion. |
+| UI scale | `GameMenu/UIScaleSlider` | `value_changed` → `set_ui_scale()`, clamped 0.8–1.5. | Local display backend. | Verified headlessly; original value restored after assertion. |
+| Mission/Help/Terminal/Telemetry menu actions | `GameMenu/MenuAction_*` | `pressed` → corresponding menu view or `action_requested` → coordinator open method. | Terminal/telemetry actions use session only when requesting data. | Verified: terminal and telemetry open; mission/help paths covered above. |
+| Reset simulation | `GameMenu/MenuAction_confirm_reset`, `ResetConfirmation` | menu action → confirmation; `confirmed` → `_on_menu_action("reset_simulation")` → authenticated reset API. | Active authenticated session; disabled without a session. | Verified: disabled without session; confirmation required; accepted reset returns time to zero and replaces token. |
+| Quit | `GameMenu/MenuAction_quit` | `pressed` → `action_requested("quit")` → `SceneTree.quit()`. | Local app. | Verified by isolated menu signal; actual app exit was not triggered during testing. |
+| Terminal command field | `CommandTerminal/Entry` | Enter → parse against the Python registry catalog; Tab completes; Up/Down navigate history. | Session and catalog for accepted commands; unknown/invalid syntax is rejected. In-flight duplicate submit is ignored. No shell is called. | Verified: unknown and invalid values rejected, valid transition recognized, catalog autocomplete/history, exactly one backend request, and real lifecycle. |
+| Terminal Close | `CommandTerminal/CloseButton`, Escape | `pressed` → close signal → `_close_station_panel()`; Escape is handled before GUI text input. | Local; restores player and HUD focus. | Verified: Escape closes terminal while LineEdit has focus and movement returns. |
+| Request telemetry | `TelemetryDashboard/RequestTelemetryButton` | `pressed` → telemetry request signal → virtual `request_telemetry` command, then telemetry GET after completion. | Authenticated session. Button disabled without connection. | Verified: command completes at 2.25 s; packet has value metadata, source, model version, timestamp, and `Simulated` provenance. |
+| Telemetry Close | `TelemetryDashboard/CloseButton`, Escape | `pressed` → close signal → `_close_station_panel()`; Escape closes first. | Local; restores controls/focus. | Verified: close button and Escape flows. |
+
+No `TextureButton`, `CheckButton`, or `MenuButton` scene nodes were found. The
+remaining manual checks are listed in
+[`manual-gameplay-checklist.md`](manual-gameplay-checklist.md).

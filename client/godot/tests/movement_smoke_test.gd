@@ -4,10 +4,12 @@ const PLAYER_SCENE: PackedScene = preload("res://scenes/player/player.tscn")
 const STATION_SCENE: PackedScene = preload("res://scenes/stations/mission_station.tscn")
 const TERMINAL_SCENE: PackedScene = preload("res://scenes/ui/command_terminal.tscn")
 const API_CLIENT_SCRIPT: Script = preload("res://scripts/api_client.gd")
+const INPUT_MANAGER_SCRIPT: Script = preload("res://scripts/input_manager.gd")
 const MOVE_FRAMES := 12
 
 var _failed := false
 var _interaction_station: Node
+var _input_manager: PatchBeyondInputManager
 
 
 func _initialize() -> void:
@@ -15,6 +17,11 @@ func _initialize() -> void:
 
 
 func _run() -> void:
+	_input_manager = root.get_node_or_null("InputManager") as PatchBeyondInputManager
+	if _input_manager == null:
+		_input_manager = INPUT_MANAGER_SCRIPT.new() as PatchBeyondInputManager
+		_input_manager.name = "InputManager"
+		root.add_child(_input_manager)
 	var world := Node2D.new()
 	root.add_child(world)
 	_add_test_walls(world)
@@ -23,6 +30,7 @@ func _run() -> void:
 	player.position = Vector2(480.0, 420.0)
 	world.add_child(player)
 	var api_client := API_CLIENT_SCRIPT.new() as Node
+	api_client.name = "ApiClient"
 	root.add_child(api_client)
 
 	var terminal_station := STATION_SCENE.instantiate()
@@ -46,6 +54,9 @@ func _run() -> void:
 	await _check_key_moves(player, KEY_UP, Vector2.UP, "Up")
 	await _check_key_moves(player, KEY_DOWN, Vector2.DOWN, "Down")
 	await _check_diagonal(player, cardinal_distance)
+	await _check_speed_modes(player)
+	await _check_visual_jump(player)
+	await _check_text_entry_focus(player)
 	await _check_wall_collision(player)
 	await _check_station_interaction(player, terminal_station)
 	await _check_interface_recovery(world, player)
@@ -58,7 +69,11 @@ func _run() -> void:
 
 
 func _check_input_map() -> void:
-	for action in ["move_up", "move_down", "move_left", "move_right", "interact"]:
+	for action in [
+		"move_up", "move_down", "move_left", "move_right", "sprint", "crouch",
+		"jump", "interact", "open_menu", "open_help", "open_mission",
+		"open_telemetry", "open_terminal", "toggle_simulation_pause",
+	]:
 		_expect(InputMap.has_action(action), "InputMap is missing action %s" % action)
 	_expect_physical_key("move_up", KEY_W)
 	_expect_physical_key("move_down", KEY_S)
@@ -69,6 +84,15 @@ func _check_input_map() -> void:
 	_expect_physical_key("move_left", KEY_LEFT)
 	_expect_physical_key("move_right", KEY_RIGHT)
 	_expect_physical_key("interact", KEY_E)
+	_expect_physical_key("sprint", KEY_SHIFT)
+	_expect_physical_key("crouch", KEY_CTRL)
+	_expect_physical_key("jump", KEY_SPACE)
+	_expect_physical_key("open_menu", KEY_ESCAPE)
+	_expect_physical_key("open_help", KEY_F1)
+	_expect_physical_key("open_mission", KEY_F2)
+	_expect_physical_key("open_telemetry", KEY_F3)
+	_expect_physical_key("open_terminal", KEY_F4)
+	_expect_physical_key("toggle_simulation_pause", KEY_P)
 
 
 func _check_python_clock_independence(api_client: Node, player: CharacterBody2D) -> void:
@@ -200,6 +224,94 @@ func _check_diagonal(player: CharacterBody2D, cardinal_distance: float) -> void:
 			movement.length(), cardinal_distance
 		]
 	)
+
+
+func _check_speed_modes(player: CharacterBody2D) -> void:
+	var walk_distance := await _measure_mode_distance(player, [KEY_D], "walk")
+	var sprint_distance := await _measure_mode_distance(
+		player, [KEY_D, KEY_SHIFT], "sprint"
+	)
+	var crouch_distance := await _measure_mode_distance(
+		player, [KEY_D, KEY_CTRL], "crouch"
+	)
+	var crouch_sprint_distance := await _measure_mode_distance(
+		player, [KEY_D, KEY_CTRL, KEY_SHIFT], "crouch over sprint"
+	)
+	_expect(sprint_distance > walk_distance * 1.35, "Sprint did not increase movement speed")
+	_expect(crouch_distance < walk_distance * 0.75, "Crouch did not reduce movement speed")
+	_expect(
+		absf(crouch_sprint_distance - crouch_distance) < walk_distance * 0.2,
+		"Crouch must take priority over sprint"
+	)
+
+
+func _measure_mode_distance(player: CharacterBody2D, keys: Array[Key], label: String) -> float:
+	player.global_position = Vector2(480.0, 420.0)
+	player.velocity = Vector2.ZERO
+	await physics_frame
+	var start := player.global_position
+	for key in keys:
+		_send_physical_key(key, true)
+	for _frame in range(MOVE_FRAMES):
+		await physics_frame
+	for key in keys:
+		_send_physical_key(key, false)
+	await physics_frame
+	var distance := player.global_position.distance_to(start)
+	_expect(distance > 1.0, "%s input did not move Patchesse" % label)
+	return distance
+
+
+func _check_visual_jump(player: CharacterBody2D) -> void:
+	player.global_position = Vector2(480.0, 420.0)
+	player.velocity = Vector2.ZERO
+	await physics_frame
+	var placeholder := player.get_node("PatchessePlaceholder")
+	_send_physical_key(KEY_SPACE, true)
+	await physics_frame
+	await physics_frame
+	var jump_state := str(placeholder.get("motion_state"))
+	var jump_height := float(placeholder.get("_jump_height"))
+	_expect(jump_state.begins_with("jump_"), "Space did not enter the visual jump state")
+	_expect(jump_height > 0.0, "The visual jump did not rise above the floor")
+	_send_physical_key(KEY_SPACE, false)
+	for _frame in range(30):
+		await physics_frame
+	_expect(
+		float(placeholder.get("_jump_height")) <= 0.0,
+		"The visual jump did not return to floor level"
+	)
+
+
+func _check_text_entry_focus(player: CharacterBody2D) -> void:
+	var layer := CanvasLayer.new()
+	root.add_child(layer)
+	var entry := LineEdit.new()
+	entry.position = Vector2(20.0, 20.0)
+	entry.size = Vector2(300.0, 36.0)
+	layer.add_child(entry)
+	entry.grab_focus()
+	await process_frame
+	_expect(_input_manager.is_text_entry_focused(), "Text entry did not retain keyboard focus")
+	player.global_position = Vector2(480.0, 420.0)
+	player.velocity = Vector2.ZERO
+	await physics_frame
+	var start := player.global_position
+	_send_physical_key(KEY_D, true)
+	_send_physical_key(KEY_SPACE, true)
+	_send_physical_key(KEY_P, true)
+	for _frame in range(MOVE_FRAMES):
+		await physics_frame
+	_send_physical_key(KEY_D, false)
+	_send_physical_key(KEY_SPACE, false)
+	_send_physical_key(KEY_P, false)
+	await physics_frame
+	_expect(
+		player.global_position.is_equal_approx(start),
+		"Gameplay movement or jump input escaped a focused text field"
+	)
+	root.gui_release_focus()
+	layer.queue_free()
 
 
 func _check_wall_collision(player: CharacterBody2D) -> void:

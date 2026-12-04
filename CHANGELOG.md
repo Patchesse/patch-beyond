@@ -3,6 +3,21 @@
 Changes for the project are recorded here. This file does not imply a formal
 release or approval of the draft ERS.
 
+## Unreleased — Phase B gameplay and UI stabilization
+
+- Centralized gameplay/shortcut input, persisted bindings and display
+  preferences, blocked gameplay input while typing, and made Escape close the
+  active panel before opening or closing the menu.
+- Reworked the HUD for the 960×640 default with separate simulation/navigation
+  rows, live API state, configured control labels, and nearby-station prompts.
+- Completed menu, help, controls, settings, confirmed reset, dynamic command
+  catalog, terminal autocomplete/history, and telemetry lifecycle status.
+- Added the Python-backed command catalog and aligned the API time-scale
+  maximum with the required 10000x preset; scientific engine calculations
+  were not changed.
+- Added live-scene movement and UI/API regression scripts and Phase B gameplay,
+  control-matrix, manual-checklist, and stabilization documentation.
+
 ## Unreleased — Phase B interactive environment
 
 - Added a loopback-only Python JSON API adapter over the existing simulation
@@ -16,8 +31,8 @@ release or approval of the draft ERS.
   room, temporary Patchesse placeholder, interactive console stations,
   reusable HTTP client, time controls, virtual terminal, and telemetry view.
 - Added API, Godot architecture, startup, verification, and decision records.
-- Recorded that Godot and ERS-001 were not locally available; graphical and
-  headless Godot verification remain pending.
+- Recorded that ERS-001 was not locally available. Godot 4.7.2 was later
+  located and verified during the Phase B stabilization documented below.
 
 ## Unreleased — Phase A scientific simulation engine
 

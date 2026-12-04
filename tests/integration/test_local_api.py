@@ -80,6 +80,21 @@ def test_health_reset_and_authenticated_state(api_url: str) -> None:
     assert state["data"]["spacecraft"]["operational_status"] == "nominal"
 
 
+def test_command_catalog_matches_the_supported_allow_list(api_url: str) -> None:
+    token, _ = _reset(api_url)
+    status, response = _request(api_url, "GET", "/api/v1/commands/catalog", token=token)
+    assert status == 200
+    commands = response["data"]["commands"]
+    assert [item["command_type"] for item in commands] == [
+        "get_state",
+        "request_telemetry",
+        "transition_state",
+    ]
+    transition = commands[-1]
+    assert transition["required_parameters"][0]["name"] == "target_state"
+    assert transition["valid_example"] == "transition_state degraded"
+
+
 def test_validation_and_auth_errors_are_structured(api_url: str) -> None:
     token, _ = _reset(api_url)
     status, error = _request(
@@ -209,6 +224,25 @@ def test_pause_scale_and_advance_use_virtual_engine_clock(api_url: str) -> None:
     assert status == 200
     assert state["data"]["simulation"]["status"] == "paused"
     assert state["data"]["simulation"]["time_scale"] == 10.0
+
+    status, accelerated = _request(
+        api_url,
+        "POST",
+        "/api/v1/simulation/time-scale",
+        body={"factor": 10_000},
+        token=token,
+    )
+    assert status == 200
+    assert accelerated["data"]["simulation"]["time_scale"] == 10_000.0
+    status, error = _request(
+        api_url,
+        "POST",
+        "/api/v1/simulation/time-scale",
+        body={"factor": 10_000.1},
+        token=token,
+    )
+    assert status == 422
+    assert error["error"]["code"] == "invalid_request"
 
 
 def test_commands_keep_submission_order_and_engine_validation_errors(

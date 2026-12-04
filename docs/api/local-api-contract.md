@@ -51,10 +51,11 @@ a non-JSON body, and `422` for invalid request fields. Server failures return
 | `POST` | `/api/v1/simulation/resume` | Bearer token | Empty JSON object; resume virtual time. |
 | `POST` | `/api/v1/simulation/advance` | Bearer token | `{"real_seconds": 0.1}`; apply the current time scale and process events through the resulting target time. Maximum request interval is 86400 s. |
 | `POST` | `/api/v1/simulation/next-event` | Bearer token | Empty JSON object; process one next event, including while paused. |
-| `POST` | `/api/v1/simulation/time-scale` | Bearer token | `{"factor": 10}`; accepted range is 0.01 through 1000. |
+| `POST` | `/api/v1/simulation/time-scale` | Bearer token | `{"factor": 10}`; accepted range is 0.01 through 10000. |
 | `POST` | `/api/v1/commands` | Bearer token | A required request ID, command type, and parameter object; returns a command record. |
 | `GET` | `/api/v1/telemetry` | Bearer token | Simulated telemetry packets and their measurements. |
 | `GET` | `/api/v1/events` | Bearer token | Processed event history. |
+| `GET` | `/api/v1/commands/catalog` | Bearer token | Command allow-list with registered syntax, required/optional parameters, examples, and expected responses. |
 
 Command request example:
 
@@ -71,6 +72,10 @@ The engine's current allow-list is `get_state`, `request_telemetry`, and
 these command forms. A syntactically valid but unsupported API command is
 rejected by the existing engine after its modeled arrival and processing
 events.
+
+The authenticated command catalog is generated from the same registry entries
+that the processor executes. Godot uses it for terminal help and validation
+hints; it does not create additional executable commands.
 
 `request_id` is an idempotency key scoped to one session. Repeating the same
 ID and same command returns the original command record and does not enqueue a

@@ -128,7 +128,9 @@ session token in memory, applies a timeout, queues state-changing requests,
 and retries safe reads only. Player movement and station detection do not
 call Python directly; the mission coordinator opens the terminal or telemetry
 panel, and each panel uses the same client/API route as every other control.
-The exact wire schema is documented in `docs/api/local-api-contract.md`.
+`InputManager` owns key mappings, focus rules, rebinding, and local settings;
+`GameMenu` owns navigation and confirmed reset. The exact wire schema is
+documented in `docs/api/local-api-contract.md`.
 
 ```mermaid
 flowchart LR
@@ -152,11 +154,13 @@ Frame timing controls update cadence only; event timestamps and physical
 signal delays stay in the Python engine. This does not make total simulation
 time independent of elapsed user real time.
 
-The project uses GDScript, a 960×640 logical viewport, and Godot's
+The project uses GDScript, a 960×640 logical/default viewport, and Godot's
 Compatibility renderer. Temporary vector-drawn art is used for Patchesse,
 stations, and room decoration. The initial room is fictional, and the
-Patchesse design remains provisional. The final Godot version could not be
-detected locally, so engine loading and graphical behavior remain unverified.
+Patchesse design remains provisional. Godot 4.7.2 was found under
+`C:\Tools\Godot\`; project import, movement, UI/API tests, and startup visual
+inspection were run. Multi-resolution and accessibility review remains
+manual; see `docs/research/phase-b-stabilization-report.md`.
 
 FastAPI was evaluated and not selected for this small offline tool. The ADR
 records its MIT license, framework dependencies, ASGI server requirement,

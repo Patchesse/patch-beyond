@@ -55,6 +55,15 @@ autowrap_mode = 3
 text = "Simulated output"
 theme_override_colors/font_color = Color(1, 0.83, 0.43, 1)
 
+[node name="Status" type="Label" parent="Panel/Margin/Column"]
+layout_mode = 2
+autowrap_mode = 3
+text = "No telemetry available."
+
+[node name="RequestTelemetryButton" type="Button" parent="Panel/Margin/Column"]
+layout_mode = 2
+text = "Request telemetry"
+
 [node name="Scroll" type="ScrollContainer" parent="Panel/Margin/Column"]
 layout_mode = 2
 size_flags_vertical = 3

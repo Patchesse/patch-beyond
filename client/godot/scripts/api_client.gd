@@ -34,7 +34,6 @@ func health_check() -> int:
 	return _request("GET", "/health", {}, true)
 
 func reset_simulation() -> int:
-	_command_sequence = 0
 	return _request("POST", "/api/v1/simulation/reset", {}, false)
 
 func read_state() -> int:
@@ -81,6 +80,9 @@ func read_telemetry() -> int:
 
 func read_events() -> int:
 	return _request("GET", "/api/v1/events", {}, true)
+
+func read_command_catalog() -> int:
+	return _request("GET", "/api/v1/commands/catalog", {}, true)
 
 func has_session() -> bool:
 	return not session_token.is_empty()
@@ -184,25 +186,35 @@ func _on_http_completed(
 
 	var parsed: Variant = JSON.parse_string(response_body.get_string_from_utf8())
 	var envelope: Dictionary = parsed if parsed is Dictionary else {}
-	var succeeded := not network_failed and response_code >= 200 and response_code < 300
+	var succeeded := (
+		not network_failed
+		and response_code >= 200
+		and response_code < 300
+		and parsed is Dictionary
+	)
 	var payload: Dictionary
 	var message := ""
 	if succeeded:
 		var data: Variant = envelope.get("data", {})
 		if data is Dictionary:
 			payload = data
+			if path == "/api/v1/simulation/reset":
+				_command_sequence = 0
+				var token: Variant = payload.get("session_token", "")
+				if token is String:
+					session_token = token
 		else:
 			succeeded = false
 			message = "The local API response did not contain a JSON object."
-		if path == "/api/v1/simulation/reset" and succeeded:
-			var token: Variant = payload.get("session_token", "")
-			if token is String:
-				session_token = token
+		if not succeeded:
+			message = "The local API response did not contain a JSON object."
 	else:
 		var error_value: Variant = envelope.get("error", {})
 		if error_value is Dictionary:
 			payload = error_value
 			message = str(error_value.get("message", "Local API request failed."))
+		elif not parsed is Dictionary:
+			message = "The local API response was not valid JSON."
 		else:
 			message = "Local API connection failed (HTTP %d, result %d)." % [response_code, result]
 
