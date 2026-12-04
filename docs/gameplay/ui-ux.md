@@ -1,76 +1,89 @@
-# UI and interaction behavior — Phase B
+# Phase B interface and learning flow
 
-## Persistent HUD
+## Progressive disclosure
 
-The HUD stays visible while exploring. It shows the PATCH Beyond mission
-title, local API connection state, spacecraft mission status, virtual time,
-scientific running/paused status, time scale, pending event count, next
-scheduled event, current command, nearby-station prompt, and configured
-essential controls. Status values are populated from the Python API or the
-current local input map; disconnected values remain unknown rather than being
-presented as live data.
+The exploration HUD keeps the current mission title, required progress, active
+objective, one next action, and the nearest reachable interaction. Detailed
+objective history and scientific state are opened from Mission Details or the
+collapsible simulation panel. F1 hides or restores the compact control guide;
+the full guide is also available from Help and can be enabled in Settings.
 
-The compact control guide can be hidden/restored with F1. The HUD uses separate
-rows for simulation controls and panel navigation so each control remains
-visible at the default 960×640 resolution. Its layout scales with the logical
-viewport. Resolution and UI-scale settings are persisted locally.
+Movement and station prompts appear from the configured Input Map and current
+proximity. The player chooses the nearest station with a clear physics ray to
+its interaction target. Open stations suppress the world prompt. A panel or
+menu disables movement while open, and closing it restores controls when no
+other interface remains active.
 
-## Panels and proximity
+## Mission progress
 
-| Access | Opens | Access rule |
+Mission 00, `mission_00_establishing_contact` version 2, has eight fixed required
+objective IDs. Progress is the number of uniquely completed required IDs over
+that fixed total. The NAV schematic is an optional objective with its own
+counter. Tutorial lessons, station visits, repeated input, and optional work do
+not change the required mission counter. The completed state remains `8/8`
+until the user confirms a reset or a different mission definition is loaded.
+
+The eight objectives cover connecting and acknowledging the briefing, locating
+COM, opening COM and checking the modeled link, sending a Python-accepted
+telemetry request, processing its outbound events, receiving and inspecting
+the response, interpreting the delivered status, and reviewing the result in
+MCC. Events within one objective do not inflate the objective count. Rejected
+commands and stale-session responses provide no completion evidence.
+
+## Workstations
+
+| Station | Essential view | Expandable detail |
 |---|---|---|
-| E at Operations console | Command terminal | Nearby station required. |
-| E at Telemetry station | Telemetry dashboard | Nearby station required. |
-| E at an otherwise configured station | Mission information | Nearby station required. |
-| F1 | Help | Global shortcut; hides compact guide while open. |
-| F2 | Mission information | Global shortcut while no other panel/menu is open. |
-| F3 | Telemetry dashboard | Global shortcut while no other panel/menu is open. |
-| F4 | Command terminal | Global shortcut while no other panel/menu is open. |
-| HUD/menu action | Corresponding panel | Explicit graphical shortcut. |
+| COM | Fictional probe identity, live command/link state, one-way and round-trip delay, command input, latest relevant response | Command syntax/reference and transmission history |
+| NAV | Clearly labeled training schematic and currently supported reference data | Schematic controls and provenance; unsupported trajectory/orbital data are not shown |
+| TLM | Delivered spacecraft status, measurement, unit, reception context, and provenance | Historical packets and earlier measurements |
+| ENG | Modeled operational condition and diagnostics actually returned by Python | Available command results and model limits |
+| MCC | Current mission objective, required progress, latest result, and next action | Mission details and objective history |
 
-Pressing Escape closes the active terminal or telemetry panel first, or closes
-an open menu. If no overlay is active it opens the game menu. This is handled
-before a focused text field consumes the key. Closing a panel releases GUI
-focus, restores HUD focus, and re-enables Patchesse movement when no menu
-remains open.
+The reusable spacecraft graphic is a fictional training probe. Communication
+state changes only when the Python API reports the corresponding command state.
+The navigation view is an educational schematic and does not imply a measured
+trajectory. Unknown, disconnected, or unsupported values remain unknown or are
+identified as unavailable; Godot does not substitute fabricated science.
 
-## Separate pause semantics
+## Visual system and layout
 
-**Scientific Pause** calls the Python API and freezes ordinary virtual clock
-advancement. It leaves the Godot `SceneTree` running, so Patchesse, stations,
-panels, and inspection remain available. P calls the same pause/resume API as
-the HUD buttons.
+The Godot Theme applies the semantic palette from the design specification:
+cyan for guidance, green for nominal/success, violet for command controls,
+amber for attention, red for errors, and gray/off-white for secondary/primary
+text. Status includes text as well as color. Workstation content uses separate
+monitor frames for operational state, visual data, and controls. History and
+long explanations are collapsed until requested. The tutorial panel has a
+responsive maximum width and is included in the multi-size viewport checks.
 
-**Game Menu** blocks avatar controls while it is open, but does not call the
-Python pause route. Opening, navigating, or closing the menu cannot silently
-change scientific time. **Next Event** invokes the engine's explicit one-event
-step and preserves its paused state.
+## Optional interactive tutorial
 
-## Menu and settings
+First launch offers **Start Tutorial** and **Skip Tutorial**. The nine short,
+repeatable lessons respond to actual evidence: movement, sprint, crouch, jump,
+opening and crossing a door, opening and closing COM, a Python-accepted
+`request_telemetry`, confirmed Pause/Resume/Next Event operations, and opening
+TLM to inspect the returned packet and provenance. Tutorial progress is stored
+in a local preferences file separately from the scientific session and mission
+counter. F1/Help and Main Menu expose help and individual lesson replay.
 
-The menu provides Resume, Controls, Settings, Mission information, Help,
-Command terminal, Telemetry, Reset simulation, and Quit. Reset opens a
-confirmation dialog and is disabled without an authenticated session.
-Resolution, window mode, interface scale, input bindings, and restoration of
-default bindings call real local display/input APIs. No decorative audio
-settings are exposed.
+Replaying a lesson does not reset an active scientific session. Before the
+command lesson sends a real request into the current session, it explains the
+effect and asks the player to continue. The Python service remains authoritative
+for the accepted command, event order, response, and packet.
 
-## Backend-backed controls and errors
+## Scientific clock and gameplay pause
 
-Connect checks API health and only creates a session when the service reports
-that no session exists. If a service already has a session but this client has
-no token, the client reports the condition instead of resetting or silently
-attaching. Pause, Resume, scale, Next Event, command submission, and telemetry
-use the same authenticated `ApiClient`. State-changing requests are serialized
-and failed requests surface a message in the HUD/panel. The scientific engine
-continues to own all event and command timing.
+Scientific Pause and Resume call the Python API and affect virtual time only.
+The Godot SceneTree continues running so Patchesse can move and inspect stations
+while the clock is paused. The game menu blocks player controls but does not
+pause the scientific simulation. Next Event processes one pending backend
+event and preserves the engine's pause semantics.
 
-## Accessibility and review limits
+## Verification scope
 
-Menus and panels provide keyboard focusable controls, labels, disabled states,
-and tooltips where an action is inapplicable. The interface starts in English
-through the existing translation resource. A visual startup inspection was
-performed at the default window size; automated tests exercised the panel and
-button flows headlessly. Full screen-reader, keyboard-only navigation,
-contrast, and localization review remain manual work and are listed in the
-[manual checklist](../verification/manual-gameplay-checklist.md).
+Automated tests cover controls, focus recovery, progress invariants, a complete
+Python-backed Mission 00 round trip, and viewport bounds at five window sizes.
+The visual test writes screenshots under `docs/verification/screenshots/`;
+the visual matrix records the capture outcome. Physical keyboard/mouse use,
+screen-reader support, complete keyboard-only review, and full localization
+review remain manual checks in the [gameplay checklist](../verification/manual-gameplay-checklist.md).

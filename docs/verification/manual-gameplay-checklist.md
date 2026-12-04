@@ -30,8 +30,11 @@ mark a line complete based only on the automated tests.
   [`visual-test-matrix.md`](visual-test-matrix.md); corrected sidebar overflow,
   the duplicate Resume button and the station label obscured by Patchesse.
 - [x] Godot movement smoke and Phase B functional tests passed with the local
-  API; Python regression suite passed 85 tests. These checks do not replace
+  API; Python regression suite passed 90 tests. Mission progress and the full
+  8/8 Python-backed Mission 00 also passed. These checks do not replace
   physical input and accessibility checks below.
+- [x] Captured the first-launch tutorial at five window sizes and reviewed the
+  connected COM, TLM provenance, and mission-complete screens.
 
 ## Remaining manual checks
 

@@ -2,60 +2,182 @@ extends RefCounted
 
 signal changed
 
-var definition: Dictionary
-var index := 0
+const DEFINITION_PATH := "res://missions/deep_space_001.json"
+
+var definition: Dictionary = {}
+var mission_id := ""
+var mission_version := 0
 var session_id := ""
+var current_objective_id := ""
+var mission_status := "not_started"
 var command_id := ""
 var command_record: Dictionary = {}
 var connected := false
 var assistance := 0
 var status := ""
+var required_objective_ids: Array[String] = []
+var optional_objective_ids: Array[String] = []
+var completed_required_objective_ids: Array[String] = []
+var completed_optional_objective_ids: Array[String] = []
 var completed_commands: Array[Dictionary] = []
 var recoveries: Array[String] = []
+var _evidence: Dictionary = {}
+
 
 func _init() -> void:
-	definition = JSON.parse_string(FileAccess.get_file_as_string(
-		"res://missions/deep_space_001.json"
-	))
+	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(DEFINITION_PATH))
+	if parsed is Dictionary:
+		set_definition(parsed)
+
+
+func set_definition(value: Dictionary) -> void:
+	definition = value.duplicate(true)
+	mission_id = str(definition.get("id", ""))
+	mission_version = int(definition.get("version", 1))
+	required_objective_ids.clear()
+	optional_objective_ids.clear()
+	for objective: Dictionary in definition.get("required_objectives", []):
+		var id := str(objective.get("id", ""))
+		if not id.is_empty() and id not in required_objective_ids:
+			required_objective_ids.append(id)
+	for objective: Dictionary in definition.get("optional_objectives", []):
+		var id := str(objective.get("id", ""))
+		if not id.is_empty() and id not in optional_objective_ids:
+			optional_objective_ids.append(id)
+	completed_required_objective_ids.clear()
+	completed_optional_objective_ids.clear()
+	completed_commands.clear()
+	recoveries.clear()
+	_evidence.clear()
+	command_id = ""
+	command_record.clear()
+	status = ""
+	current_objective_id = required_objective_ids[0] if not required_objective_ids.is_empty() else ""
+	mission_status = "not_started"
+
+
+func required_total() -> int:
+	return required_objective_ids.size()
+
+
+func required_completed() -> int:
+	return completed_required_objective_ids.size()
+
+
+func optional_total() -> int:
+	return optional_objective_ids.size()
+
+
+func optional_completed() -> int:
+	return completed_optional_objective_ids.size()
+
 
 func current() -> Dictionary:
-	var steps: Array = definition["steps"]
-	return steps[index] if index < steps.size() else {}
+	if current_objective_id.is_empty():
+		return {}
+	for objective: Dictionary in definition.get("required_objectives", []):
+		if objective.get("id") == current_objective_id:
+			return objective
+	return {}
+
+
+func current_event() -> String:
+	var objective := current()
+	if objective.is_empty():
+		return ""
+	var recorded: Array = _evidence.get(current_objective_id, [])
+	for event_value in objective.get("events", []):
+		var event := str(event_value)
+		if event not in recorded:
+			return event
+	return ""
+
 
 func record(event: String) -> bool:
-	if current().get("event") != event:
+	if event.is_empty():
 		return false
-	if event not in ["session", "briefing", "approach_door", "door_open", "com_near"] and not connected:
+	var optional_recorded := record_optional(event)
+	if mission_status == "completed":
+		return optional_recorded
+	var objective := current()
+	if objective.is_empty() or event != current_event():
+		return optional_recorded
+	var evidence: Array = _evidence.get(current_objective_id, [])
+	if event in evidence:
 		return false
-	index += 1
-	status = ""
+	evidence.append(event)
+	_evidence[current_objective_id] = evidence
+	var objective_id := current_objective_id
+	var requirements: Array = objective.get("events", [])
+	var all_evidence_received := true
+	for requirement in requirements:
+		if str(requirement) not in evidence:
+			all_evidence_received = false
+			break
+	if all_evidence_received and objective_id not in completed_required_objective_ids:
+		completed_required_objective_ids.append(objective_id)
+		_advance_objective()
 	changed.emit()
 	return true
+
+
+func record_optional(event: String) -> bool:
+	if event.is_empty():
+		return false
+	for objective: Dictionary in definition.get("optional_objectives", []):
+		var objective_id := str(objective.get("id", ""))
+		if event not in objective.get("events", []):
+			continue
+		if objective_id in completed_optional_objective_ids:
+			return false
+		completed_optional_objective_ids.append(objective_id)
+		changed.emit()
+		return true
+	return false
+
 
 func reset_session(id: String) -> void:
 	if id.is_empty() or id == session_id:
 		return
 	session_id = id
-	index = 0
+	completed_required_objective_ids.clear()
+	completed_optional_objective_ids.clear()
+	_evidence.clear()
 	command_id = ""
 	command_record.clear()
 	completed_commands.clear()
 	recoveries.clear()
+	status = ""
+	mission_status = "active"
+	current_objective_id = required_objective_ids[0] if not required_objective_ids.is_empty() else ""
 	record("session")
+	changed.emit()
+
 
 func accept_command(command: Dictionary) -> void:
-	var event := str(current().get("event", ""))
-	if event not in ["status_command", "command"] or not connected:
+	var event := current_event()
+	var objective := current()
+	if not connected or objective.is_empty():
 		return
-	if command.get("command_type") != current().get("command"):
+	var expected: Dictionary = objective.get("commands", {})
+	if not expected.has(event) or command.get("command_type") != expected[event]:
 		return
-	command_id = str(command.get("command_id", ""))
-	if command_id.is_empty():
+	var new_command_id := str(command.get("command_id", ""))
+	if (
+		new_command_id.is_empty()
+		or command.get("status") != "in_transit"
+		or not command.has("scheduled_arrival_time_s")
+	):
+		status = "Python did not confirm a scheduled request. Review the response and try again."
+		changed.emit()
 		return
+	command_id = new_command_id
 	command_record = command.duplicate(true)
+	status = ""
 	record(event)
-	if command.has("submission_time_s") and command.has("scheduled_arrival_time_s"):
+	if command.has("scheduled_arrival_time_s"):
 		record("departure")
+
 
 func ingest_state(state: Dictionary) -> void:
 	if command_id.is_empty() or state.get("session_id") != session_id or not connected:
@@ -63,56 +185,112 @@ func ingest_state(state: Dictionary) -> void:
 	for command: Dictionary in state.get("commands", []):
 		if command.get("command_id") != command_id:
 			continue
+		if command.get("status") == "rejected":
+			status = "Python rejected the request. Check the allowed values and submit it again."
+			recoveries.append(str(command.get("response", status)))
+			command_id = ""
+			command_record.clear()
+			changed.emit()
+			return
 		if command.has("scheduled_arrival_time_s"):
 			record("departure")
 		match command.get("status"):
 			"processing":
 				record("arrival")
-			"response_in_transit", "completed", "rejected":
+			"response_in_transit", "completed":
 				record("arrival")
 				record("processing")
-		if command.get("status") == "rejected":
-			var retry := "status_command" if command.get("command_type") == "get_state" else "command"
-			var steps: Array = definition["steps"]
-			for candidate in range(steps.size()):
-				if steps[candidate]["event"] == retry:
-					index = candidate
-					break
-			command_id = ""
-			command_record.clear()
-			status = "Request rejected. Return to COM-01 and retry."
-			recoveries.append(str(command.get("response", status)))
-			changed.emit()
-			return
 		if command.get("status") == "completed" and command.get("response_time_s") != null:
-			if record("status_response") or record("response"):
+			var response_event := "status_response" if command.get("command_type") == "get_state" else "response"
+			if record(response_event):
 				command_record = command.duplicate(true)
-				completed_commands.append(command_record)
-		return
+				if _command_index(command_id) < 0:
+					completed_commands.append(command_record)
+			command_id = ""
+			return
+
+
+func summary() -> Dictionary:
+	var objective := current()
+	var event := current_event()
+	var actions: Dictionary = objective.get("actions", {}) if not objective.is_empty() else {}
+	var expected: Dictionary = objective.get("expected_by_event", {}) if not objective.is_empty() else {}
+	var commands: Dictionary = objective.get("commands", {}) if not objective.is_empty() else {}
+	return {
+		"mission_id": mission_id,
+		"mission_title": str(definition.get("title", "Mission")),
+		"mission_version": mission_version,
+		"session_id": session_id,
+		"required_objective_ids": required_objective_ids.duplicate(),
+		"optional_objective_ids": optional_objective_ids.duplicate(),
+		"completed_required_objective_ids": completed_required_objective_ids.duplicate(),
+		"completed_optional_objective_ids": completed_optional_objective_ids.duplicate(),
+		"current_objective_id": current_objective_id,
+		"current_objective": str(objective.get("objective", "Mission complete")),
+		"current_station": str(objective.get("station_by_event", {}).get(event, objective.get("station", ""))),
+		"current_room": str(objective.get("room", "")),
+		"current_event": event,
+		"action": str(actions.get(event, objective.get("action", ""))),
+		"expected": str(expected.get(event, objective.get("expected", ""))),
+		"command": str(commands.get(event, "")),
+		"required_completed": required_completed(),
+		"required_total": required_total(),
+		"optional_completed": optional_completed(),
+		"optional_total": optional_total(),
+		"mission_status": mission_status,
+		"status": status,
+	}
+
+
+func details() -> String:
+	var lines := PackedStringArray()
+	lines.append("%s · %d/%d required objectives" % [definition.get("title", "Mission"), required_completed(), required_total()])
+	lines.append("Mission ID: %s · Version %d · Session: %s" % [mission_id, mission_version, session_id if not session_id.is_empty() else "not started"])
+	for objective: Dictionary in definition.get("required_objectives", []):
+		var objective_id := str(objective.get("id", ""))
+		var complete := objective_id in completed_required_objective_ids
+		lines.append("%s %s. %s" % ["✓" if complete else "○", objective.get("order", ""), objective.get("objective", objective_id)])
+		if not complete:
+			lines.append("  %s" % objective.get("action", ""))
+	if not optional_objective_ids.is_empty():
+		lines.append("Optional objectives · %d/%d" % [optional_completed(), optional_total()])
+		for objective: Dictionary in definition.get("optional_objectives", []):
+			var objective_id := str(objective.get("id", ""))
+			lines.append("%s %s" % ["✓" if objective_id in completed_optional_objective_ids else "○", objective.get("objective", objective_id)])
+	return "\n".join(lines)
+
 
 func description() -> String:
-	var step := current()
-	var steps: Array = definition["steps"]
-	if step.is_empty():
-		return "Training completed · %d/%d\nUse Reset simulation to repeat." % [index, steps.size()]
-	var lines := PackedStringArray([
-		"Step %d/%d · %s" % [index + 1, steps.size(), step["objective"]],
-		"%d completed · %d remaining" % [index, steps.size() - index],
-	])
-	if assistance < 2:
-		lines.append("%s · %s" % [step["room"], step["station"]])
-	if assistance == 0:
-		lines.append(step["action"])
-		if not str(step["command"]).is_empty():
-			lines.append("Command: %s\nPurpose: %s" % [step["command"], step["purpose"]])
-		lines.append("Expected: %s" % step["expected"])
-		if index + 1 < steps.size():
-			lines.append("Next: %s" % steps[index + 1]["objective"])
-	if index <= 1 and assistance < 2:
-		lines.append(str(definition["description"]))
-		lines.append(str(definition["context"]))
-	if not connected:
-		lines.append("Connect or reconnect to verify scientific progress.")
+	var state := summary()
+	if mission_status == "completed":
+		return "%d/%d required objectives complete. Review results at MCC-01." % [required_completed(), required_total()]
+	if session_id.is_empty() or not connected:
+		return "Connect to the local simulator to begin."
+	if assistance >= 2:
+		return "%d/%d objectives complete." % [required_completed(), required_total()]
+	var action := str(state["action"])
+	var lines := PackedStringArray([action]) if not action.is_empty() else PackedStringArray()
+	if assistance == 0 and not str(state["command"]).is_empty():
+		var objective := current()
+		var purpose_by_event: Dictionary = objective.get("purpose_by_event", {})
+		lines.append("%s — %s" % [state["command"], purpose_by_event.get(state["current_event"], "Submit the supported command.")])
 	if not status.is_empty():
 		lines.append(status)
 	return "\n".join(lines)
+
+
+func _advance_objective() -> void:
+	current_objective_id = ""
+	for objective_id in required_objective_ids:
+		if objective_id not in completed_required_objective_ids:
+			current_objective_id = objective_id
+			mission_status = "active"
+			return
+	mission_status = "completed"
+
+
+func _command_index(id: String) -> int:
+	for index in range(completed_commands.size()):
+		if completed_commands[index].get("command_id") == id:
+			return index
+	return -1

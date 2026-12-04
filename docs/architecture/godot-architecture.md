@@ -28,7 +28,7 @@ flowchart LR
 |---|---|
 | `scenes/player/player.tscn` | Four-direction `CharacterBody2D`, collision shape, interaction area, camera, and placeholder drawing node. |
 | `scenes/stations/mission_station.tscn` | Reusable static station with a collision body, station ID, localized label, and drawn placeholder console. |
-| `scenes/world/mission_control.tscn` | Fictional single-room top-down environment, collision walls, two stations, player spawn, and UI layers. |
+| `scenes/world/mission_control.tscn` | Fictional top-down environment, collision walls and doorways, station instances, player spawn, and UI layers. |
 | `scenes/ui/mission_hud.tscn` | Connection status, mission status, virtual time, scale, pending count, next event, and time controls. |
 | `scenes/ui/command_terminal.tscn` | Allow-listed command input and command lifecycle transcript. |
 | `scenes/ui/telemetry_dashboard.tscn` | Provenance-preserving display of simulated packets and measurements. |
@@ -49,8 +49,11 @@ the room boundaries and stations. A nearby station is selected from the
 player's interaction `Area2D`; pressing E emits a signal. The world coordinator
 opens the terminal or telemetry panel based on the station ID.
 
-The exported controller speeds, visual jump behavior, collision layers, camera
-bounds, and movement priorities are described in
+Interaction chooses the closest overlapping target that also has an unobstructed
+ray to its station-specific target point. NAV's interaction point is on the
+accessible side of its console, so the existing console collision remains
+solid. The exported controller speeds, visual jump behavior, collision
+layers, camera bounds, and movement priorities are described in
 [`docs/gameplay/player-controller.md`](../gameplay/player-controller.md).
 `InputManager` blocks gameplay actions when a text field has focus and persists
 rebound controls and display settings in `user://settings.cfg`. Escape is
@@ -74,9 +77,17 @@ This update cadence is a presentation/transport choice; the Python engine
 places and processes event timestamps. The explicit Next Event button invokes
 one engine event step and keeps the current pause state.
 
-## Guided operations
+## Guided operations and tutorial
 
-The [objective model](mission-objective-system.md) processes confirmed world and API events. The [station architecture](station-architecture.md) describes how the workstation views share that state. World, overlay, escape handling and menu visibility are coordinated by MissionControl.
+The [objective model](mission-objective-system.md) processes confirmed world
+and Python API events. Mission 00 has eight stable required IDs and a separate
+optional task; tutorial lessons never feed its progress counter. The
+[station architecture](station-architecture.md) describes how workstation
+views share that state. `TrainingDirector` presents nine replayable lessons and
+records actions only from player movement, door/station operations, accepted
+Python commands, confirmed clock operations, or delivered telemetry. World,
+overlay, Escape handling, and menu visibility are coordinated by
+`MissionControl`.
 
 ## Localization and accessibility
 

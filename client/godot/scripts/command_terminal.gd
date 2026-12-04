@@ -20,6 +20,7 @@ var _submission_pending := false
 var _training_monitors: HBoxContainer
 var _link_monitor: Label
 var _signal_monitor: Label
+var _spacecraft_visualization: Control
 var _guide_monitor: Label
 var _acknowledge: Button
 var _next_event: Button
@@ -28,6 +29,14 @@ var _suggestion := ""
 var _pause: Button
 var _resume: Button
 var _scale: OptionButton
+var _catalog_column: VBoxContainer
+var _command_selector: OptionButton
+var _reference_details: Button
+var _insert_selected: Button
+var _selected_command := ""
+var _details_expanded := false
+var _history_toggle: Button
+var _send_button: Button
 
 
 func _ready() -> void:
@@ -37,8 +46,11 @@ func _ready() -> void:
 	$Panel/Margin/Column/Title.text = tr("UI_TERMINAL")
 	$Panel/Margin/Column/CloseButton.text = tr("UI_CLOSE")
 	$Panel/Margin/Column/CloseButton.pressed.connect(func() -> void: close_requested.emit())
+	_build_command_reference()
 	_show_catalog_help()
 	_build_training_monitors()
+	_build_command_actions()
+	_transcript.visible = false
 
 
 func _build_training_monitors() -> void:
@@ -49,13 +61,30 @@ func _build_training_monitors() -> void:
 	column.move_child(_training_monitors, 1)
 	_link_monitor = _add_monitor("Link status")
 	_signal_monitor = _add_monitor("Signal propagation")
+	var signal_scroll := _signal_monitor.get_parent() as ScrollContainer
+	signal_scroll.custom_minimum_size.y = 140.0
+	signal_scroll.remove_child(_signal_monitor)
+	_signal_monitor.queue_free()
+	var signal_content := VBoxContainer.new()
+	signal_content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	signal_content.add_theme_constant_override("separation", 6)
+	signal_scroll.add_child(signal_content)
+	_spacecraft_visualization = preload("res://scripts/spacecraft_visualization.gd").new()
+	_spacecraft_visualization.custom_minimum_size.y = 100.0
+	_signal_monitor = Label.new()
+	_signal_monitor.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_signal_monitor.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_signal_monitor.custom_minimum_size.y = 32.0
+	_signal_monitor.add_theme_font_size_override("font_size", 13)
+	signal_content.add_child(_spacecraft_visualization)
+	signal_content.add_child(_signal_monitor)
 	_guide_monitor = _add_monitor("Operational guidance")
 	var link_column := _link_monitor.get_parent().get_parent()
 	_acknowledge = Button.new()
 	_acknowledge.text = "Acknowledge link"
 	_acknowledge.pressed.connect(func() -> void: acknowledge_link.emit())
 	link_column.add_child(_acknowledge)
-	var signal_column := _signal_monitor.get_parent().get_parent()
+	var signal_column := signal_scroll.get_parent()
 	_next_event = Button.new()
 	_next_event.text = "Next Event"
 	_next_event.pressed.connect(func() -> void: next_event_requested.emit())
@@ -75,8 +104,29 @@ func _build_training_monitors() -> void:
 		clock_action_requested.emit("scale", float(_scale.get_item_metadata(index)))
 	)
 	ops.add_child(_scale)
-	_insert = _add_operation_button(ops, "Insert suggested command", _insert_command)
+	_insert = _add_operation_button(ops, "Insert objective command", _insert_command)
 	_training_monitors.hide()
+
+
+func _build_command_actions() -> void:
+	var column := $Panel/Margin/Column
+	_history_toggle = Button.new()
+	_history_toggle.name = "CommandHistoryToggle"
+	_history_toggle.text = "Show transmission history  +"
+	_history_toggle.custom_minimum_size.y = 34
+	_history_toggle.pressed.connect(func() -> void:
+		_transcript.visible = not _transcript.visible
+		_history_toggle.text = "Hide transmission history  −" if _transcript.visible else "Show transmission history  +"
+	)
+	column.add_child(_history_toggle)
+	column.move_child(_history_toggle, $Panel/Margin/Column/ContentSplit.get_index())
+	_send_button = Button.new()
+	_send_button.name = "SendCommandButton"
+	_send_button.text = "Send"
+	_send_button.custom_minimum_size.y = 40
+	_send_button.pressed.connect(func() -> void: _on_text_submitted(_entry.text))
+	column.add_child(_send_button)
+	column.move_child(_send_button, _entry.get_index() + 1)
 
 
 func _add_operation_button(parent: Control, label: String, action: Callable) -> Button:
@@ -137,37 +187,28 @@ func update_training(state: Dictionary, instructions: String, at_com: bool, sugg
 			_scale.select(index)
 	if _guide_monitor.text != instructions:
 		_guide_monitor.text = instructions
-	_link_monitor.text = "Local link unavailable"
-	_signal_monitor.text = "Earth → Spacecraft → Earth\nAwaiting a virtual command"
+	_spacecraft_visualization.update_from_state(state, link)
+	_link_monitor.text = "Local simulator unavailable\nConnect to read the modeled link."
+	_signal_monitor.text = "No command response yet."
 	if link.is_empty():
 		return
-	_link_monitor.text = "%s → %s\nLocal link connected\n%.3f km · %.3f s one way\n%.3f s processing · %.3f s round trip" % [
-		link["ground_station"], link["target"], link["distance_km"], link["one_way_s"],
-		link["processing_s"], link["round_trip_s"],
+	_link_monitor.text = "%s ↔ %s\nConnected to local Python model\n%.3f km configured distance\n%.3f s one way · %.3f s expected round trip" % [
+		link["ground_station"], link["target"], link["distance_km"], link["one_way_s"], link["round_trip_s"],
 	]
-	_link_monitor.text += "\nVirtual link: training model ready · Calculated timing"
 	var commands: Array = state.get("commands", [])
-	if commands.is_empty():
-		return
-	var command: Dictionary = commands.back()
-	var phase := {
-		"in_transit": "Earth → outbound → Spacecraft",
-		"processing": "Earth · Spacecraft processing",
-		"response_in_transit": "Earth ← inbound ← Spacecraft",
-		"completed": "Earth · Response received",
-		"rejected": "Earth · Rejection received",
-	}
-	_signal_monitor.text = "%s\nSent %.3f s · target arrival %.3f s\nProcessing %.3f s · virtual clock %.3f s\nPending events %d" % [
-		phase.get(command.get("status"), "Awaiting confirmed phase"),
-		command["submission_time_s"], command["scheduled_arrival_time_s"], link["processing_s"],
-		simulation["current_time_s"], simulation["pending_event_count"],
-	]
-	if command.get("response_time_s") != null:
-		_signal_monitor.text += "\nReturn received %.3f s" % float(command["response_time_s"])
-	elif command.get("status") == "response_in_transit":
-		var scheduled: Variant = simulation.get("next_scheduled_event")
-		if scheduled is Dictionary and scheduled.get("event_type") == "communication.response_arrival":
-			_signal_monitor.text += "\nNext return event %.3f s" % float(scheduled["scheduled_time_s"])
+	if not commands.is_empty() and commands.back() is Dictionary:
+		var command: Dictionary = commands.back()
+		var response: Variant = command.get("response", "")
+		if response is String and not response.is_empty():
+			_signal_monitor.text = "Latest response · %s" % response
+		elif command.get("status") == "rejected":
+			_signal_monitor.text = "Latest response · Request rejected. Review the terminal for the reason."
+		else:
+			_signal_monitor.text = "%s · t=%.3f s · %d pending" % [
+				str(command.get("status", "Queued")),
+				float(simulation.get("current_time_s", 0.0)),
+				int(simulation.get("pending_event_count", 0)),
+			]
 
 
 func focus_entry() -> void:
@@ -187,6 +228,7 @@ func begin_session() -> void:
 func set_submission_pending(pending: bool) -> void:
 	_submission_pending = pending
 	_entry.editable = not pending
+	_send_button.disabled = pending
 	if pending:
 		show_feedback(tr("UI_COMMAND_SUBMITTING"))
 
@@ -203,10 +245,63 @@ func set_command_catalog(commands: Array) -> void:
 			continue
 		_command_catalog.append(definition.duplicate(true))
 		_catalog_by_name[name] = definition.duplicate(true)
+	if _selected_command.is_empty() or not _catalog_by_name.has(_selected_command):
+		_selected_command = "request_telemetry" if _catalog_by_name.has("request_telemetry") else str(_catalog_by_name.keys()[0]) if not _catalog_by_name.is_empty() else ""
 	_show_catalog_help()
 
 
+func _build_command_reference() -> void:
+	var scroll := $Panel/Margin/Column/ContentSplit/CatalogScroll as ScrollContainer
+	_catalog_column = VBoxContainer.new()
+	_catalog_column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_catalog_column.add_theme_constant_override("separation", 8)
+	scroll.remove_child(_help)
+	scroll.add_child(_catalog_column)
+	_command_selector = OptionButton.new()
+	_command_selector.name = "SupportedCommandSelector"
+	_command_selector.item_selected.connect(_on_catalog_command_selected)
+	_catalog_column.add_child(_command_selector)
+	_reference_details = Button.new()
+	_reference_details.name = "CommandDetailsToggle"
+	_reference_details.text = "Show command details"
+	_reference_details.custom_minimum_size.y = 34
+	_reference_details.pressed.connect(func() -> void:
+		_details_expanded = not _details_expanded
+		_show_catalog_help()
+	)
+	_catalog_column.add_child(_reference_details)
+	_insert_selected = Button.new()
+	_insert_selected.name = "InsertSelectedCommand"
+	_insert_selected.text = "Insert command"
+	_insert_selected.custom_minimum_size.y = 34
+	_insert_selected.pressed.connect(_insert_selected_command)
+	_catalog_column.add_child(_insert_selected)
+	_help.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_catalog_column.add_child(_help)
+
+
+func _on_catalog_command_selected(index: int) -> void:
+	if index < 0 or index >= _command_selector.item_count:
+		return
+	_selected_command = str(_command_selector.get_item_metadata(index))
+	_details_expanded = false
+	_show_catalog_help()
+
+
+func _insert_selected_command() -> void:
+	if not _catalog_by_name.has(_selected_command):
+		return
+	var definition: Dictionary = _catalog_by_name[_selected_command]
+	var example := str(definition.get("valid_example", _selected_command))
+	_entry.text = example if not example.is_empty() else _selected_command
+	_entry.caret_column = _entry.text.length()
+	_entry.grab_focus()
+
+
 func show_feedback(message: String) -> void:
+	_transcript.visible = true
+	_history_toggle.text = "Hide transmission history  −"
 	_transcript.append_text("\n[color=#ffd36e]%s[/color]\n" % _escape_bbcode(message))
 
 
@@ -341,16 +436,43 @@ func _navigate_history(direction: int) -> void:
 func _show_catalog_help() -> void:
 	if _command_catalog.is_empty():
 		_help.text = tr("UI_TERMINAL_CATALOG_WAITING")
+		if is_instance_valid(_command_selector):
+			_command_selector.disabled = true
+			_command_selector.clear()
+			_insert_selected.disabled = true
+			_reference_details.hide()
 		return
-	var lines := PackedStringArray()
+	if not is_instance_valid(_command_selector):
+		return
+	_command_selector.disabled = false
+	_command_selector.clear()
 	for definition in _command_catalog:
-		lines.append("%s — %s" % [str(definition.get("syntax", "")), str(definition.get("description", ""))])
-		lines.append("  %s: %s" % [tr("UI_COMMAND_REQUIRED"), _format_parameters(definition.get("required_parameters", []))])
-		lines.append("  %s: %s" % [tr("UI_COMMAND_OPTIONAL"), _format_parameters(definition.get("optional_parameters", []))])
-		lines.append("  %s: %s" % [tr("UI_COMMAND_EXAMPLE"), str(definition.get("valid_example", ""))])
-		lines.append("  %s: %s" % [tr("UI_COMMAND_EXPECTED"), str(definition.get("expected_response", ""))])
-		lines.append("  Check the parameter count and allowed values if the command is rejected.")
-	_help.text = "\n".join(lines)
+		var command_name := str(definition.get("command_type", ""))
+		_command_selector.add_item(command_name)
+		_command_selector.set_item_metadata(_command_selector.item_count - 1, command_name)
+		if command_name == _selected_command:
+			_command_selector.select(_command_selector.item_count - 1)
+	if not _catalog_by_name.has(_selected_command) and not _command_catalog.is_empty():
+		_selected_command = str(_command_catalog[0].get("command_type", ""))
+		_command_selector.select(0)
+	if not _catalog_by_name.has(_selected_command):
+		return
+	var command: Dictionary = _catalog_by_name[_selected_command]
+	var lines := PackedStringArray([
+		_selected_command,
+		"Purpose · %s" % str(command.get("description", "")),
+		"Expected · %s" % str(command.get("expected_response", "")),
+	])
+	if _details_expanded:
+		lines.append("Syntax · %s" % str(command.get("syntax", _selected_command)))
+		lines.append("Required · %s" % _format_parameters(command.get("required_parameters", [])))
+		lines.append("Optional · %s" % _format_parameters(command.get("optional_parameters", [])))
+		lines.append("Example · %s" % str(command.get("valid_example", "")))
+		lines.append("Rejected commands do not change the simulated spacecraft state.")
+	_help.text = "\n\n".join(lines)
+	_reference_details.visible = true
+	_reference_details.text = "Hide command details" if _details_expanded else "Show command details"
+	_insert_selected.disabled = _submission_pending
 
 
 func _format_parameters(value: Variant) -> String:

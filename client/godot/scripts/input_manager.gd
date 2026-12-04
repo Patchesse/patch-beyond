@@ -3,6 +3,7 @@ class_name PatchBeyondInputManager
 
 signal binding_capture_changed(action: String, active: bool, message: String)
 signal bindings_changed
+signal control_hints_changed(enabled: bool)
 
 const DEFAULT_BINDINGS := {
 	"move_up": [KEY_W, KEY_UP],
@@ -159,6 +160,16 @@ func is_fullscreen() -> bool:
 
 func get_ui_scale() -> float:
 	return float(_config.get_value("display", "ui_scale", 1.0))
+
+
+func get_show_control_hints() -> bool:
+	return bool(_config.get_value("accessibility", "show_all_control_hints", false))
+
+
+func set_show_control_hints(enabled: bool) -> void:
+	_config.set_value("accessibility", "show_all_control_hints", enabled)
+	_save_preferences()
+	control_hints_changed.emit(enabled)
 
 
 func _input(event: InputEvent) -> void:

@@ -1,244 +1,191 @@
 {
-  "version": 1,
+  "version": 2,
   "id": "mission_00_establishing_contact",
   "title": "Mission 00 — Establishing Contact",
-  "description": "Establish a virtual link with the Voyager 1 training target and interpret its simulated engineering telemetry.",
-  "context": "The exercise uses a one light-second training link. Voyager 1's historical trajectory and present distance are outside this scenario.",
-  "primary": "Deliver a telemetry command and explain the measured round trip.",
-  "steps": [
+  "description": "Establish a modeled link with the fictional training spacecraft and interpret its simulated engineering telemetry.",
+  "context": "This exercise uses a configured one-light-second training link. It does not model a real spacecraft trajectory or present-day position.",
+  "primary": "Send a supported command, receive the response, and review the spacecraft condition.",
+  "required_objectives": [
     {
-      "event": "session",
-      "objective": "Initialize the virtual session",
+      "id": "mission-control",
+      "order": 1,
+      "objective": "Enter Mission Control",
+      "events": ["session", "briefing"],
       "room": "Reception",
-      "station": "Access desk",
-      "action": "Select Connect to API.",
-      "expected": "Python confirms a new paused session.",
-      "command": "",
-      "purpose": "",
-      "id": "contact-01",
-      "evidence_source": "python",
-      "hint": "Access desk"
+      "station": "REC-01 · Access desk",
+      "action": "Connect to the local simulator, then acknowledge the short briefing.",
+      "actions": {
+        "session": "Select Connect to API.",
+        "briefing": "Read the briefing and select Acknowledge briefing."
+      },
+      "expected_by_event": {
+        "session": "Python confirms a new paused simulation session.",
+        "briefing": "The purpose of this fictional training mission is clear."
+      },
+      "station_by_event": {
+        "session": "Access desk",
+        "briefing": "REC-01"
+      }
     },
     {
-      "event": "briefing",
-      "objective": "Read the mission briefing",
-      "room": "Reception",
-      "station": "REC-01",
-      "action": "Press Interact at the reception desk. Read the briefing and acknowledge it.",
-      "expected": "The training purpose and sequence are clear.",
-      "command": "",
-      "purpose": "",
-      "id": "contact-02",
-      "evidence_source": "godot",
-      "hint": "REC-01"
-    },
-    {
-      "event": "approach_door",
-      "objective": "Locate the communications access corridor",
-      "room": "Reception",
-      "station": "COM access",
-      "action": "Follow the COM signs to the closed door east of the desk.",
-      "expected": "The door displays a proximity prompt.",
-      "command": "",
-      "purpose": "",
-      "id": "contact-03",
-      "evidence_source": "godot",
-      "hint": "COM access"
-    },
-    {
-      "event": "door_open",
-      "objective": "Open the communications access door",
+      "id": "locate-communications",
+      "order": 2,
+      "objective": "Locate the Communications Station",
+      "events": ["approach_door", "door_open", "com_near"],
       "room": "Access corridor",
       "station": "COM access",
-      "action": "Interact with the door and wait for it to retract.",
-      "expected": "The opening becomes physically passable.",
-      "command": "",
-      "purpose": "",
-      "id": "contact-04",
-      "evidence_source": "godot",
-      "hint": "COM access"
+      "action": "Follow the COM signs, open the door, and approach COM-01.",
+      "actions": {
+        "approach_door": "Follow the COM signs to the east corridor door.",
+        "door_open": "Use the interaction prompt to open the door.",
+        "com_near": "Pass through the open doorway and approach COM-01."
+      },
+      "expected_by_event": {
+        "approach_door": "The door shows a contextual interaction prompt.",
+        "door_open": "The door retracts and its opening becomes passable.",
+        "com_near": "COM-01 shows a nearby interaction prompt."
+      },
+      "station_by_event": {
+        "approach_door": "COM access",
+        "door_open": "COM access",
+        "com_near": "COM-01"
+      }
     },
     {
-      "event": "com_near",
-      "objective": "Approach the communications workstation",
+      "id": "open-computer",
+      "order": 3,
+      "objective": "Open the communications computer",
+      "events": ["com_open", "link_read"],
       "room": "Communications",
       "station": "COM-01",
-      "action": "Go through the door, then head north to the central console.",
-      "expected": "COM-01 shows an interaction prompt.",
-      "command": "",
-      "purpose": "",
-      "id": "contact-05",
-      "evidence_source": "godot",
-      "hint": "COM-01"
+      "action": "Open COM-01 and check the modeled signal delay.",
+      "actions": {
+        "com_open": "Press the interaction key at COM-01.",
+        "link_read": "Read Link Status, then select Acknowledge link."
+      },
+      "expected_by_event": {
+        "com_open": "The link monitor, spacecraft schematic, and command entry appear.",
+        "link_read": "The model reports 1 s one way, 0.25 s processing, and 2.25 s round trip."
+      },
+      "station_by_event": {
+        "com_open": "COM-01",
+        "link_read": "COM-01"
+      }
     },
     {
-      "event": "com_open",
-      "objective": "Open the virtual terminal",
+      "id": "send-command",
+      "order": 4,
+      "objective": "Send a supported telemetry command",
+      "events": ["command"],
       "room": "Communications",
       "station": "COM-01",
-      "action": "Interact with COM-01.",
-      "expected": "The command, link and signal monitors open.",
-      "command": "",
-      "purpose": "",
-      "id": "contact-06",
-      "evidence_source": "godot",
-      "hint": "COM-01"
+      "action": "Send a supported command to request the spacecraft's condition.",
+      "actions": {
+        "command": "Enter request_telemetry and select Send."
+      },
+      "commands": {
+        "command": "request_telemetry"
+      },
+      "purpose_by_event": {
+        "command": "Request a simulated engineering data packet from Python."
+      },
+      "expected_by_event": {
+        "command": "Python accepts the command and schedules the signal."
+      },
+      "station_by_event": {
+        "command": "COM-01"
+      }
     },
     {
-      "event": "link_read",
-      "objective": "Inspect the communication delay",
+      "id": "process-communication",
+      "order": 5,
+      "objective": "Process the simulated communication",
+      "events": ["departure", "arrival", "processing"],
       "room": "Communications",
       "station": "COM-01",
-      "action": "Read Link Status, then select Acknowledge link.",
-      "expected": "Python reports 299792.458 km, 1 s one way, 0.25 s processing and 2.25 s round trip.",
-      "command": "",
-      "purpose": "",
-      "id": "contact-07",
-      "evidence_source": "godot",
-      "hint": "COM-01"
+      "action": "Advance the virtual clock and follow the signal status.",
+      "actions": {
+        "departure": "Read the outbound phase and scheduled arrival.",
+        "arrival": "Select Next Event to reach the spacecraft.",
+        "processing": "Advance through the modeled processing delay."
+      },
+      "expected_by_event": {
+        "departure": "Python confirms the command ID and scheduled arrival time.",
+        "arrival": "The outbound leg takes 1 s of virtual time.",
+        "processing": "Python reports that command processing has finished after 0.25 s."
+      },
+      "station_by_event": {
+        "departure": "COM-01",
+        "arrival": "COM-01",
+        "processing": "COM-01"
+      }
     },
     {
-      "event": "status_command",
-      "objective": "Request spacecraft status",
-      "room": "Communications",
-      "station": "COM-01",
-      "action": "Enter get_state at COM-01.",
-      "expected": "Python accepts a state request and sets its transmission time.",
-      "command": "get_state",
-      "purpose": "Request the training spacecraft's operational state.",
-      "id": "contact-08",
-      "evidence_source": "python",
-      "hint": "COM-01"
-    },
-    {
-      "event": "status_response",
-      "objective": "Receive the spacecraft status",
-      "room": "Communications",
-      "station": "COM-01",
-      "action": "Use Next Event until the status response arrives, then read the terminal.",
-      "expected": "The spacecraft operational state appears in the delivered response.",
-      "command": "",
-      "purpose": "A status query establishes a baseline before asking for telemetry.",
-      "id": "contact-09",
-      "evidence_source": "python",
-      "hint": "COM-01"
-    },
-    {
-      "event": "command",
-      "objective": "Submit a telemetry request",
-      "room": "Communications",
-      "station": "COM-01",
-      "action": "Enter request_telemetry in the terminal.",
-      "expected": "Python assigns a command ID and schedules arrival.",
-      "command": "request_telemetry",
-      "purpose": "Request simulated engineering information.",
-      "id": "contact-10",
-      "evidence_source": "python",
-      "hint": "COM-01"
-    },
-    {
-      "event": "departure",
-      "objective": "Observe transmission",
-      "room": "Communications",
-      "station": "COM-01",
-      "action": "Read the transmission and scheduled arrival on the signal monitor.",
-      "expected": "Python confirms departure and the scheduled arrival.",
-      "command": "",
-      "purpose": "",
-      "id": "contact-11",
-      "evidence_source": "python",
-      "hint": "COM-01"
-    },
-    {
-      "event": "arrival",
-      "objective": "Advance to spacecraft arrival",
-      "room": "Communications",
-      "station": "COM-01",
-      "action": "Select Next Event. If the clock is running, watch for arrival.",
-      "expected": "The outbound flight takes 1 s of virtual time.",
-      "command": "",
-      "purpose": "",
-      "id": "contact-12",
-      "evidence_source": "python",
-      "hint": "COM-01"
-    },
-    {
-      "event": "processing",
-      "objective": "Observe processing and return transmission",
-      "room": "Communications",
-      "station": "COM-01",
-      "action": "Select Next Event when paused or wait while running.",
-      "expected": "The spacecraft finishes processing 0.25 s after arrival.",
-      "command": "",
-      "purpose": "",
-      "id": "contact-13",
-      "evidence_source": "python",
-      "hint": "COM-01"
-    },
-    {
-      "event": "response",
-      "objective": "Receive the response",
-      "room": "Communications",
-      "station": "COM-01",
-      "action": "Advance to the next event or wait for the return signal.",
-      "expected": "Earth receives the response after 2.25 s of virtual time.",
-      "command": "",
-      "purpose": "",
-      "id": "contact-14",
-      "evidence_source": "python",
-      "hint": "COM-01"
-    },
-    {
-      "event": "telemetry",
-      "objective": "Inspect the delivered telemetry packet",
+      "id": "receive-response",
+      "order": 6,
+      "objective": "Receive and inspect the response",
+      "events": ["response", "telemetry"],
       "room": "Telemetry",
       "station": "TLM-01",
-      "action": "Close COM, head east, open the telemetry access door and use TLM-01.",
-      "expected": "The dashboard opens the packet for the completed command.",
-      "command": "",
-      "purpose": "",
-      "id": "contact-15",
-      "evidence_source": "python",
-      "hint": "TLM-01"
+      "action": "Wait for delivery, then open TLM-01 to inspect the returned packet.",
+      "actions": {
+        "response": "Advance the clock or wait for the return signal.",
+        "telemetry": "Open TLM-01 and review the packet from Python."
+      },
+      "expected_by_event": {
+        "response": "The response arrives after 2.25 s of modeled round-trip time.",
+        "telemetry": "The dashboard shows the delivered measurements, units, timestamp, and provenance."
+      },
+      "station_by_event": {
+        "response": "COM-01",
+        "telemetry": "TLM-01"
+      }
     },
     {
-      "event": "interpret",
-      "objective": "Interpret the simulated spacecraft state",
+      "id": "review-engineering",
+      "order": 7,
+      "objective": "Review the spacecraft condition",
+      "events": ["interpret"],
       "room": "Telemetry",
       "station": "TLM-01",
-      "action": "Match the operational status in the packet to the interpretation options.",
-      "expected": "The interpretation agrees with the delivered packet.",
-      "command": "",
-      "purpose": "",
-      "id": "contact-16",
-      "evidence_source": "godot",
-      "hint": "TLM-01"
+      "action": "Match the reported status to the delivered measurement.",
+      "actions": {
+        "interpret": "Select the status value shown in the packet."
+      },
+      "expected_by_event": {
+        "interpret": "Your interpretation matches the authoritative Python measurement."
+      },
+      "station_by_event": {
+        "interpret": "TLM-01"
+      }
     },
     {
-      "event": "review",
-      "objective": "Review the training results",
+      "id": "complete-mission",
+      "order": 8,
+      "objective": "Review and complete the mission",
+      "events": ["review", "complete"],
       "room": "Mission Control",
       "station": "MCC-01",
-      "action": "Return through the telemetry door and use the Mission Control station.",
-      "expected": "Review the measured signal timing and spacecraft status.",
-      "command": "",
-      "purpose": "",
-      "id": "contact-17",
-      "evidence_source": "godot",
-      "hint": "MCC-01"
-    },
+      "action": "Review the result at MCC-01 and acknowledge mission completion.",
+      "actions": {
+        "review": "Return to MCC-01 and open the results review.",
+        "complete": "Select Acknowledge results."
+      },
+      "expected_by_event": {
+        "review": "The modeled distance, command response, and signal timing are available.",
+        "complete": "The mission remains completed until you explicitly reset the simulation."
+      },
+      "station_by_event": {
+        "review": "MCC-01",
+        "complete": "MCC-01"
+      }
+    }
+  ],
+  "optional_objectives": [
     {
-      "event": "complete",
-      "objective": "Complete the training mission",
-      "room": "Mission Control",
-      "station": "MCC-01",
-      "action": "Acknowledge the results at MCC-01.",
-      "expected": "The guide records completion. Use explicit simulation reset to repeat.",
-      "command": "",
-      "purpose": "",
-      "id": "contact-18",
-      "evidence_source": "godot",
-      "hint": "MCC-01"
+      "id": "inspect-navigation-schematic",
+      "objective": "Review the communication schematic",
+      "events": ["navigation_open"]
     }
   ]
 }

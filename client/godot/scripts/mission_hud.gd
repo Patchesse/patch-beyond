@@ -15,6 +15,13 @@ signal help_requested
 var _input_manager: PatchBeyondInputManager
 var _api_label: Label
 var _mission_label: Label
+var _mission_title_label: Label
+var _objective_label: Label
+var _destination_label: Label
+var _objective_action: Label
+var _progress_label: Label
+var _optional_progress_label: Label
+var _progress_bar: ProgressBar
 var _time_label: Label
 var _status_label: Label
 var _scale_label: Label
@@ -39,7 +46,13 @@ var _is_paused := true
 var _pending_events := 0
 var _busy := false
 var _controls_guide_visible := true
+var _show_all_controls := false
 var _sidebar_open_by_user := true
+var _simulation_details_visible := false
+var _simulation_details: Control
+var _hint_key_label: Label
+var _hint_action_label: Label
+var _hint_target_position := Vector2(-1.0, -1.0)
 var _guide_text: Label
 var _connect_button: Button
 signal guidance_changed(level: int)
@@ -49,6 +62,8 @@ func _ready() -> void:
 	_input_manager = get_node("/root/InputManager") as PatchBeyondInputManager
 	_build_interface()
 	_input_manager.bindings_changed.connect(_refresh_guide)
+	_input_manager.control_hints_changed.connect(_on_control_hint_preference_changed)
+	_show_all_controls = _input_manager.get_show_control_hints()
 	_refresh_guide()
 	_refresh_controls()
 
@@ -122,10 +137,23 @@ func update_state(state: Dictionary) -> void:
 	_refresh_controls()
 
 
-func set_interaction_hint(prompt: String = "") -> void:
-	if is_instance_valid(_hint_label):
-		_hint_label.text = prompt
-		_prompt_panel.visible = not prompt.is_empty()
+func set_interaction_hint(prompt: String = "", target_position := Vector2(-1.0, -1.0)) -> void:
+	if not is_instance_valid(_hint_label):
+		return
+	_prompt_panel.visible = not prompt.is_empty()
+	_hint_target_position = target_position
+	if prompt.is_empty():
+		_hint_key_label.text = ""
+		_hint_action_label.text = ""
+		return
+	var delimiter := prompt.find("]")
+	if delimiter > 0:
+		_hint_key_label.text = prompt.substr(1, delimiter - 1)
+		_hint_action_label.text = prompt.substr(delimiter + 1).strip_edges()
+	else:
+		_hint_key_label.text = "E"
+		_hint_action_label.text = prompt
+	call_deferred("_position_interaction_prompt")
 
 
 func set_current_command(command: Dictionary) -> void:
@@ -251,39 +279,74 @@ func _build_simulation_sidebar() -> void:
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 8)
 	margin.add_child(column)
+	_mission_title_label = Label.new()
+	_mission_title_label.name = "MissionTitle"
+	_mission_title_label.text = "Mission 00"
+	_mission_title_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_mission_title_label.add_theme_font_size_override("font_size", 16)
+	_mission_title_label.add_theme_color_override("font_color", Color("62dceb"))
+	column.add_child(_mission_title_label)
 	var guide_heading := Label.new()
-	guide_heading.text = "Mission Guide"
+	guide_heading.text = "Current objective"
 	column.add_child(guide_heading)
+	_objective_label = Label.new()
+	_objective_label.name = "CurrentObjective"
+	_objective_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_objective_label.add_theme_font_size_override("font_size", 17)
+	column.add_child(_objective_label)
+	_destination_label = Label.new()
+	_destination_label.name = "MissionDestination"
+	_destination_label.add_theme_font_size_override("font_size", 13)
+	_destination_label.add_theme_color_override("font_color", Color("94b3c4"))
+	column.add_child(_destination_label)
+	_progress_bar = ProgressBar.new()
+	_progress_bar.name = "MissionProgressBar"
+	_progress_bar.show_percentage = false
+	_progress_bar.custom_minimum_size.y = 12
+	column.add_child(_progress_bar)
+	_progress_label = Label.new()
+	_progress_label.name = "RequiredObjectiveProgress"
+	_progress_label.add_theme_color_override("font_color", Color("a1e870"))
+	column.add_child(_progress_label)
+	_optional_progress_label = Label.new()
+	_optional_progress_label.name = "OptionalObjectiveProgress"
+	_optional_progress_label.add_theme_font_size_override("font_size", 12)
+	_optional_progress_label.add_theme_color_override("font_color", Color("94b3c4"))
+	column.add_child(_optional_progress_label)
+	_objective_action = Label.new()
+	_objective_action.name = "ImmediateMissionAction"
+	_objective_action.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_objective_action.add_theme_color_override("font_color", Color("62dceb"))
+	column.add_child(_objective_action)
+	var details_button := _add_button(column, "MissionDetailsButton", "Mission Details", func() -> void: mission_requested.emit())
+	details_button.custom_minimum_size.y = 34
 	var assistance := OptionButton.new()
+	assistance.name = "GuidanceLevel"
 	for option in ["Full guidance", "Reduced guidance", "Independent operation"]:
 		assistance.add_item(option)
 	assistance.item_selected.connect(func(level: int) -> void: guidance_changed.emit(level))
 	column.add_child(assistance)
-	var guide_scroll := ScrollContainer.new()
-	guide_scroll.custom_minimum_size.y = 177
-	guide_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	column.add_child(guide_scroll)
-	_guide_text = Label.new()
-	_guide_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_guide_text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	guide_scroll.add_child(_guide_text)
 	_connect_button = _add_button(column, "ConnectButton", tr("UI_CONNECT"), func() -> void: connect_requested.emit())
-	var heading := Label.new()
-	heading.name = "SimulationSectionTitle"
-	heading.text = tr("DESIGN_SIMULATION_PANEL")
-	heading.add_theme_font_size_override("font_size", 16)
-	column.add_child(heading)
-	var separator := HSeparator.new()
-	column.add_child(separator)
+	var clock_summary := HBoxContainer.new()
+	clock_summary.name = "ClockSummary"
+	clock_summary.add_theme_constant_override("separation", 8)
+	column.add_child(clock_summary)
+	_time_label = _add_status_line(clock_summary, "SimulationTime", "%s: —" % tr("UI_TIME"))
+	_status_label = _add_status_line(clock_summary, "SimulationStatus", "%s: —" % tr("UI_STATUS"))
+	var details_toggle := _add_button(column, "SimulationDetailsToggle", "Simulation data and controls  +", _toggle_simulation_details)
+	details_toggle.custom_minimum_size.y = 34
 	var scroll := ScrollContainer.new()
 	scroll.name = "SimulationSidebarScroll"
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	column.add_child(scroll)
+	scroll.visible = _simulation_details_visible
 	var body := VBoxContainer.new()
 	body.add_theme_constant_override("separation", 8)
 	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(body)
+	_simulation_details = body
+	_simulation_details.visible = _simulation_details_visible
 	var mission_heading := _section_heading(body, "DESIGN_MISSION_SECTION")
 	mission_heading.name = "MissionSectionTitle"
 	_mission_label = _add_status_line(body, "MissionStatus", "%s: —" % tr("UI_MISSION_STATUS"))
@@ -293,8 +356,6 @@ func _build_simulation_sidebar() -> void:
 	metrics.add_theme_constant_override("h_separation", 8)
 	metrics.add_theme_constant_override("v_separation", 8)
 	body.add_child(metrics)
-	_time_label = _add_metric_card(metrics, "SimulationTime", tr("UI_TIME"), "%s: —" % tr("UI_TIME"))
-	_status_label = _add_metric_card(metrics, "SimulationStatus", tr("UI_STATUS"), "%s: —" % tr("UI_STATUS"))
 	_scale_label = _add_metric_card(metrics, "TimeScaleValue", tr("UI_SCALE"), "%s: —" % tr("UI_SCALE"))
 	_pending_label = _add_metric_card(metrics, "PendingEventsValue", tr("UI_PENDING"), "%s: —" % tr("UI_PENDING"))
 	_next_event_label = _add_status_line(body, "NextEventStatus", "%s: —" % tr("UI_NEXT_EVENT"))
@@ -356,22 +417,60 @@ func _build_interaction_prompt() -> void:
 	_prompt_panel = PanelContainer.new()
 	_prompt_panel.name = "InteractionPromptPanel"
 	_prompt_panel.visible = false
-	_prompt_panel.anchor_left = 0.025
-	_prompt_panel.anchor_right = 0.36
-	_prompt_panel.offset_top = 7.0
-	_prompt_panel.offset_bottom = 33.0
+	_prompt_panel.anchor_left = 0.0
+	_prompt_panel.anchor_right = 0.0
+	_prompt_panel.anchor_top = 0.0
+	_prompt_panel.anchor_bottom = 0.0
+	_prompt_panel.custom_minimum_size = Vector2(120.0, 36.0)
 	_prompt_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_prompt_panel)
 	var margin := MarginContainer.new()
-	margin.add_theme_constant_override("margin_left", 12)
-	margin.add_theme_constant_override("margin_right", 12)
+	margin.add_theme_constant_override("margin_left", 6)
+	margin.add_theme_constant_override("margin_right", 8)
 	_prompt_panel.add_child(margin)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	margin.add_child(row)
+	var keycap := PanelContainer.new()
+	var keycap_style := StyleBoxFlat.new()
+	keycap_style.bg_color = Color("141f22")
+	keycap_style.border_color = Color("62dceb")
+	for side in ["left", "right", "top", "bottom"]:
+		keycap_style.set("border_width_" + side, 1)
+		keycap_style.set("corner_radius_" + side, 4)
+	keycap.add_theme_stylebox_override("panel", keycap_style)
+	keycap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(keycap)
+	_hint_key_label = Label.new()
+	_hint_key_label.name = "InteractionPromptKey"
+	_hint_key_label.add_theme_font_size_override("font_size", 13)
+	_hint_key_label.add_theme_color_override("font_color", Color("62dceb"))
+	_hint_key_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	keycap.add_child(_hint_key_label)
 	_hint_label = Label.new()
 	_hint_label.name = "InteractionPrompt"
-	_hint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_hint_label.add_theme_font_size_override("font_size", 14)
+	_hint_action_label = _hint_label
+	_hint_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	_hint_label.add_theme_font_size_override("font_size", 13)
 	_hint_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	margin.add_child(_hint_label)
+	row.add_child(_hint_label)
+	call_deferred("_position_interaction_prompt")
+
+
+func _position_interaction_prompt() -> void:
+	if not is_instance_valid(_prompt_panel) or not _prompt_panel.visible:
+		return
+	var viewport_size := get_viewport_rect().size
+	var minimum := _prompt_panel.get_combined_minimum_size()
+	_prompt_panel.size = minimum
+	if _hint_target_position.x < 0.0:
+		_prompt_panel.position = Vector2(20.0, 105.0)
+		return
+	var x := clampf(_hint_target_position.x - minimum.x * 0.5, 12.0, maxf(12.0, viewport_size.x - minimum.x - 12.0))
+	var y := _hint_target_position.y - minimum.y - 26.0
+	if y < 12.0:
+		y = _hint_target_position.y + 26.0
+	_prompt_panel.position = Vector2(x, clampf(y, 12.0, maxf(12.0, viewport_size.y - minimum.y - 12.0)))
 
 
 func _build_control_hints() -> void:
@@ -435,6 +534,7 @@ func _layout_for_viewport() -> void:
 	_sidebar.visible = _sidebar_open_by_user
 	_sidebar_toggle.text = tr("DESIGN_HIDE_PANEL") if _sidebar.visible else tr("DESIGN_SIMULATION_PANEL")
 	_sidebar_toggle.tooltip_text = _sidebar_toggle.text
+	call_deferred("_position_interaction_prompt")
 
 
 func _toggle_sidebar() -> void:
@@ -442,10 +542,41 @@ func _toggle_sidebar() -> void:
 	_layout_for_viewport()
 
 
-func set_mission_guide(mission_name: String, instructions: String) -> void:
-	_guide_text.text = "%s\n\n%s" % [mission_name, instructions]
-	var scroll := _guide_text.get_parent() as ScrollContainer
-	scroll.scroll_vertical = 0
+func _toggle_simulation_details() -> void:
+	_simulation_details_visible = not _simulation_details_visible
+	_simulation_details.visible = _simulation_details_visible
+	_simulation_details.get_parent().visible = _simulation_details_visible
+	var toggle := find_child("SimulationDetailsToggle", true, false) as Button
+	if toggle != null:
+		toggle.text = "Simulation data and controls  −" if _simulation_details_visible else "Simulation data and controls  +"
+
+
+func set_mission_progress(summary: Dictionary, instructions: String) -> void:
+	_mission_title_label.text = str(summary.get("mission_title", "Mission 00 — Establishing Contact"))
+	_objective_label.text = str(summary.get("current_objective", "Connect to begin the mission."))
+	var destination := str(summary.get("current_station", ""))
+	_destination_label.text = "Destination · %s" % destination if not destination.is_empty() else ""
+	var action := instructions
+	if summary.get("current_event", "") in ["briefing", "approach_door", "door_open", "com_near", "com_open", "telemetry"]:
+		action = "[%s] %s" % [_input_manager.get_binding_text("interact"), action]
+	_objective_action.text = action
+	_objective_action.max_lines_visible = 2
+	var completed := int(summary.get("required_completed", 0))
+	var total := int(summary.get("required_total", 0))
+	_progress_bar.max_value = maxi(total, 1)
+	_progress_bar.value = completed
+	_progress_label.text = "%d/%d required objectives" % [completed, total]
+	_optional_progress_label.text = "Optional · %d/%d" % [int(summary.get("optional_completed", 0)), int(summary.get("optional_total", 0))]
+	_optional_progress_label.visible = int(summary.get("optional_total", 0)) > 0
+	if str(summary.get("mission_status", "")) == "completed":
+		_objective_label.text = "Mission complete"
+		_objective_action.text = "Review your results at MCC-01."
+		_progress_bar.value = _progress_bar.max_value
+
+
+func _on_control_hint_preference_changed(enabled: bool) -> void:
+	_show_all_controls = enabled
+	_refresh_guide()
 
 
 func _section_heading(parent: Node, translation_key: String) -> Label:
@@ -567,6 +698,10 @@ func _control_reason(
 
 func _refresh_guide() -> void:
 	if not is_instance_valid(_guide):
+		return
+	if not _show_all_controls:
+		_guide.text = "%s — Help" % _input_manager.get_binding_text("open_help")
+		_guide.visible = _controls_guide_visible
 		return
 	_guide.text = "%s %s %s %s — %s   |   %s — %s   |   %s — %s   |   %s — %s   |   %s — %s   |   %s — %s   |   %s — %s   |   %s — %s" % [
 		_input_manager.get_binding_text("move_up"),

@@ -1,7 +1,7 @@
 [gd_resource type="Theme" load_steps=9 format=3]
 
 [sub_resource type="StyleBoxFlat" id="PanelSurface"]
-bg_color = Color(0.09, 0.13, 0.18, 0.96)
+bg_color = Color(0.1412, 0.1961, 0.2667, 0.96)
 border_color = Color(0.31, 0.43, 0.53, 1)
 border_width_left = 1
 border_width_top = 1
@@ -13,7 +13,7 @@ corner_radius_bottom_right = 7
 corner_radius_bottom_left = 7
 
 [sub_resource type="StyleBoxFlat" id="PanelRaised"]
-bg_color = Color(0.12, 0.18, 0.24, 0.98)
+bg_color = Color(0.0784, 0.1216, 0.1333, 0.98)
 border_color = Color(0.31, 0.43, 0.53, 1)
 border_width_left = 1
 border_width_top = 1
@@ -128,7 +128,14 @@ PopupPanel/styles/panel = SubResource("PanelSurface")
 TooltipPanel/styles/panel = SubResource("PanelRaised")
 MissionSemantic/colors/success = Color(0.6314, 0.9098, 0.4392, 1)
 MissionSemantic/colors/warning = Color(0.9176, 0.7569, 0.4235, 1)
-MissionSemantic/colors/error = Color(0.7765, 0.3647, 0.4078, 1)
+MissionSemantic/colors/error = Color(0.898, 0.4706, 0.4706, 1)
+MissionSemantic/colors/information = Color(0.3843, 0.8627, 0.9216, 1)
+MissionSemantic/colors/command = Color(0.7647, 0.651, 0.9294, 1)
+MissionSemantic/colors/text_primary = Color(0.8863, 0.9098, 0.9412, 1)
+MissionSemantic/colors/text_secondary = Color(0.5804, 0.6392, 0.7216, 1)
+MissionSemantic/colors/background = Color(0.0627, 0.098, 0.1176, 1)
+MissionSemantic/colors/monitor = Color(0.0784, 0.1216, 0.1333, 1)
+MissionSemantic/colors/monitor_frame = Color(0.3333, 0.3882, 0.4196, 1)
 Label/colors/font_color = Color(0.89, 0.93, 0.97, 1)
 Button/colors/font_color = Color(0.91, 0.96, 0.98, 1)
 Button/colors/font_hover_color = Color(0.95, 1, 1, 1)

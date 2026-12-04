@@ -3,6 +3,7 @@ class_name PatchessePlayer
 
 signal interaction_requested(station: Node)
 signal nearby_station_changed(station: Node2D)
+signal action_performed(action: String)
 
 @export_group("Movement")
 @export var walk_speed := 145.0
@@ -22,6 +23,8 @@ var _controls_enabled := true
 var _jump_remaining := 0.0
 var _jump_button_down := false
 var _interaction_remaining := 0.0
+var _was_sprinting := false
+var _was_crouching := false
 
 
 func set_controls_enabled(enabled: bool) -> void:
@@ -42,7 +45,7 @@ func play_interaction() -> void:
 
 
 func is_station_in_range(station: Node) -> bool:
-	return _nearest_station == station
+	return _nearest_station == station and _has_clear_interaction_path(station)
 
 
 func get_nearest_station() -> Node2D:
@@ -66,6 +69,8 @@ func _physics_process(delta: float) -> void:
 	var jump_button_down := _controls_enabled and _input_manager.action_pressed("jump")
 	if jump_button_down and not _jump_button_down and not crouching:
 		_jump_remaining = jump_duration
+		if _controls_enabled:
+			action_performed.emit("jump")
 	_jump_button_down = jump_button_down
 	if _jump_remaining > 0.0:
 		_jump_remaining = maxf(0.0, _jump_remaining - delta)
@@ -88,6 +93,12 @@ func _physics_process(delta: float) -> void:
 		var rate := acceleration if direction != Vector2.ZERO else deceleration
 		velocity = velocity.move_toward(direction * selected_speed, rate * delta)
 	move_and_slide()
+	if _controls_enabled and crouching and not _was_crouching:
+		action_performed.emit("crouch")
+	if _controls_enabled and sprinting and direction != Vector2.ZERO and not _was_sprinting:
+		action_performed.emit("sprint")
+	_was_crouching = _controls_enabled and crouching
+	_was_sprinting = _controls_enabled and sprinting and direction != Vector2.ZERO
 	_update_nearest_station()
 	var jump_progress := 1.0 - (_jump_remaining / jump_duration)
 	var jump_height := sin(jump_progress * PI) * jump_visual_height if _jump_remaining > 0.0 else 0.0
@@ -113,6 +124,8 @@ func _update_nearest_station() -> void:
 		if not body.is_in_group("interactable") or not body is Node2D:
 			continue
 		var station := body as Node2D
+		if not _has_clear_interaction_path(station):
+			continue
 		var distance := global_position.distance_squared_to(station.global_position)
 		if distance < closest_distance:
 			closest = station
@@ -120,3 +133,20 @@ func _update_nearest_station() -> void:
 	_nearest_station = closest
 	if previous != closest:
 		nearby_station_changed.emit(closest)
+
+
+func _has_clear_interaction_path(station: Node) -> bool:
+	if not station is CollisionObject2D:
+		return false
+	var interaction_target := (station as Node2D).global_position
+	if station.has_method("interaction_target"):
+		var configured_target: Variant = station.call("interaction_target")
+		if configured_target is Vector2:
+			interaction_target = configured_target
+	var query := PhysicsRayQueryParameters2D.create(
+		global_position,
+		interaction_target,
+		1,
+		[get_rid(), (station as CollisionObject2D).get_rid()]
+	)
+	return get_world_2d().direct_space_state.intersect_ray(query).is_empty()

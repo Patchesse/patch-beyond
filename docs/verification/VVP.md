@@ -1,9 +1,9 @@
 # Verification and Validation Plan — Phase A and Phase B
 
-This document records checks applicable to the Phase A implementation. The
-ERS-001 v0.6 source document was unavailable locally; the check names and IDs
-below come from the explicit project brief, not an independent review of the
-full ERS. No external scientific references were accessed during this work.
+This document records Phase A regressions and the current Phase B verification.
+The ERS-001 v0.6 source document was unavailable locally; requirement names and
+IDs below come from the supplied project brief, not an independent review of
+the full ERS. No external scientific references were accessed during this work.
 
 ## Verification methods
 
@@ -73,20 +73,26 @@ checks validate only the documented generic simulation and adapter contract.
 
 ### Executed Godot checks
 
-Godot 4.7.2 was found at `C:\Tools\Godot\`. The project import and two
-live-scene scripts were run. Each API integration script used a fresh local
-Python process/session on `127.0.0.1`.
+Godot 4.7.2 was found at `C:\Tools\Godot\`. The project import, startup,
+live-scene tests, and rendered captures were run. Each API integration test
+used a fresh local Python process/session on `127.0.0.1` (port 18789 for the
+final verification pass).
 
 | Check | Command / evidence | Result and scope |
 |---|---|---|
-| Project import and translation import | `Godot_v4.7.2-stable_win64_console.exe --headless --path client/godot --editor --quit` | Exit 0; scripts/classes scanned and `en.csv` imported. It logged a safe-save warning for editor preferences in the isolated environment, but no project import or script load error. |
-| Main scene startup | `Godot_v4.7.2-stable_win64_console.exe --headless --path client/godot --quit-after 8` | Run after the final code pass; see current stabilization report. This does not verify physical display output. |
+| Project import and translation import | `Godot_v4.7.2-stable_win64_console.exe --headless --path client/godot --editor --quit` | Exit 0; scripts/classes scanned and `en.csv` imported. Godot could not create its editor config/log/cache directories in the isolated profile, but no project or GDScript load failure occurred. |
+| Main scene startup | `Godot_v4.7.2-stable_win64_console.exe --headless --path client/godot --quit-after 8` | Exit 0 after the final code pass. This does not verify physical display output. |
 | Movement smoke | `--script res://tests/movement_smoke_test.gd` with a new API process | PASS: WASD/arrows, actual position deltas, diagonal normalization, speed modes, visual jump return, walls, station interaction, UI recovery, and movement while Python is paused. |
-| Functional UI/API | `--script res://tests/phase_b_functional_test.gd` with a separate new API process | PASS: live scene and HUD controls, menu/settings/rebinding, text focus/Escape, F1–F4, station prompts, pause/resume, all scale presets/custom, command catalog, 2.25 s round trip, telemetry metadata, reset confirmation, and quit signal. |
-| Graphical startup observation | Godot GUI at default resolution with a fresh API service | Observed room, player, stations, HUD, and compact controls guide. Connect displayed live paused time, scale, pending count, and mission status; menu and mission view displayed the same backend state. Continuous manual movement, alternative resolutions, and accessibility remain pending. |
+| Mission progress | `--script res://tests/mission_progress_test.gd` | PASS: fixed 8/8 total, unique evidence, ordering, rejected commands, stale sessions, optional objective, reset, mission change, and tutorial separation. |
+| Functional UI/API | `--script res://tests/phase_b_functional_test.gd` with a fresh API process | PASS: first-launch tutorial evidence for movement/sprint/crouch/jump; menu/settings/rebinding, text focus/Escape, F1–F4, station prompts, pause/resume, time scales, command catalog, 2.25 s round trip, telemetry metadata, and reset confirmation. |
+| Guided Mission 00 | `--script res://tests/guided_mission_test.gd` with a fresh API process | PASS in headless functional and rendered capture modes: Python-confirmed command/response, 2.25 s round trip, 8/8 objectives, collisions and door traversal, optional NAV, review/completion, reset, and one-line COM status. |
+| Rendered visual capture | `--script res://tests/visual_capture_test.gd` in Godot GUI | PASS: tutorial welcome and main HUD at five window sizes, fullscreen, workstations, menus, terminal, telemetry, and reset dialog. Godot could not write its user log/shader cache in the isolated profile; PNG capture and assertions still passed. |
+| Python Phase A/B regression | `python -m pytest -q` | PASS: 90 tests in 7.74 s. |
+| Python quality gates | `pip check`; Ruff format/check; `mypy src`; `python -m patch_beyond` | PASS: dependency check clean, 44 files formatted, lint clean, 31 source files typed, and CLI returned the 2.25 s simulated response. |
+| Graphical startup observation | Godot GUI at default resolution with a fresh API service | Observed room, player, stations, HUD, and compact controls guide. Connect displayed live paused time, scale, pending count, and mission status; menu and mission view displayed the same backend state. Continuous physical input, alternative displays, and accessibility remain pending. |
 
-The editor scan could not safely save all editor preferences in the isolated
-profile environment. Project import still completed with exit 0. This warning
-is not a failed GDScript import. Headless tests do not replace the remaining
+The editor scan could not create all user data directories in the isolated
+profile environment. Project import still completed with exit 0. These
+environment errors are not a failed GDScript import. Headless tests do not replace the remaining
 manual checklist at
 `docs/verification/manual-gameplay-checklist.md`.

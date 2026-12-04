@@ -16,6 +16,11 @@ func _initialize() -> void:
 
 
 func _run() -> void:
+	var tutorial_preferences_path := OS.get_environment("TEMP").path_join("patch-beyond-functional-tutorial.cfg")
+	OS.set_environment("PATCH_BEYOND_TUTORIAL_PATH", tutorial_preferences_path)
+	var tutorial_preferences := ConfigFile.new()
+	tutorial_preferences.set_value("tutorial", "first_prompt_seen", false)
+	tutorial_preferences.save(tutorial_preferences_path)
 	_input_manager = root.get_node_or_null("InputManager") as PatchBeyondInputManager
 	if _input_manager == null:
 		_input_manager = INPUT_MANAGER_SCRIPT.new() as PatchBeyondInputManager
@@ -29,6 +34,63 @@ func _run() -> void:
 	var mission := MAIN_SCENE.instantiate() as Node2D
 	root.add_child(mission)
 	await process_frame
+	_check(mission.training._tutorial_mode == "welcome" and mission.training._tutorial_panel.visible, "First launch did not offer Start Tutorial and Skip Tutorial")
+	mission.training._tutorial_primary.pressed.emit()
+	await process_frame
+	_check(mission.training.tutorial_active and mission.training.tutorial_index == 0, "Start Tutorial did not begin the movement lesson")
+	var tutorial_start: Vector2 = mission.get_node("Player").global_position
+	Input.action_press("move_right")
+	for _frame in range(18):
+		await physics_frame
+	Input.action_release("move_right")
+	for _frame in range(2):
+		await process_frame
+	_check(mission.get_node("Player").global_position.distance_to(tutorial_start) >= 8.0, "The movement lesson did not cause real character movement")
+	_check(mission.training._tutorial_lesson_complete, "The movement lesson did not complete from actual movement evidence")
+	_check(mission.training.guide.required_completed() == 0, "Tutorial movement changed mission objective progress")
+	mission.training._tutorial_primary.pressed.emit()
+	await process_frame
+	_check(mission.training.tutorial_index == 1, "Continue did not advance to the second tutorial lesson")
+	var tutorial_player := mission.get_node("Player") as PatchessePlayer
+	var sprint_start: Vector2 = tutorial_player.global_position
+	var tutorial_actions: Array[String] = []
+	tutorial_player.action_performed.connect(func(action: String) -> void: tutorial_actions.append(action))
+	_send_key(KEY_SHIFT, true)
+	_send_key(KEY_D, true)
+	for _frame in range(8):
+		await physics_frame
+	_send_key(KEY_D, false)
+	_send_key(KEY_SHIFT, false)
+	_check("sprint" in tutorial_actions and tutorial_player.global_position.distance_to(sprint_start) >= 8.0, "Sprint lesson did not produce an observable running action")
+	_check(mission.training._tutorial_lesson_complete, "Sprint lesson did not complete from player action evidence")
+	mission.training._tutorial_primary.pressed.emit()
+	await process_frame
+	_check(mission.training.tutorial_index == 2, "Continue did not advance to the crouch lesson")
+	_send_key(KEY_CTRL, true)
+	await physics_frame
+	_send_key(KEY_CTRL, false)
+	await process_frame
+	_check("crouch" in tutorial_actions and mission.training._tutorial_lesson_complete, "Crouch lesson did not complete from the actual crouch action")
+	mission.training._tutorial_primary.pressed.emit()
+	await process_frame
+	_check(mission.training.tutorial_index == 3, "Continue did not advance to the jump lesson")
+	_send_key(KEY_SPACE, true)
+	await physics_frame
+	_send_key(KEY_SPACE, false)
+	await physics_frame
+	await process_frame
+	var jump_observed := "jump" in tutorial_actions
+	var jump_height := float(tutorial_player.get_node("PatchessePlaceholder").get("_jump_height"))
+	_check(
+		jump_observed and jump_height > 0.0 and mission.training._tutorial_mode == "lesson_complete",
+		"Jump lesson did not complete from the actual jump animation"
+	)
+	mission.training._tutorial_primary.pressed.emit()
+	await process_frame
+	_check(mission.training.tutorial_index == 4, "Continue did not advance to the interaction lesson")
+	mission.training._tutorial_exit.pressed.emit()
+	await process_frame
+	_check(bool(mission.get_node("Player").get("_controls_enabled")), "Skipping the tutorial did not restore exploration input")
 	var hud := mission.get_node("UI/MissionHUD") as MissionControlHud
 	var terminal := mission.get_node("UI/CommandTerminal") as VirtualCommandTerminal
 	var dashboard := mission.get_node("UI/TelemetryDashboard") as SimulatedTelemetryDashboard
@@ -177,7 +239,7 @@ func _run() -> void:
 	if _failed:
 		quit(1)
 	else:
-		print("PASS: HUD buttons, menu, settings, rebinding, text focus, pause, time scale, commands, round trip, telemetry, reset confirmation")
+		print("PASS: tutorial movement/sprint/crouch/jump evidence, HUD, settings, rebinding, focus, pause, time scale, commands, telemetry, reset")
 		quit(0)
 
 
@@ -321,15 +383,29 @@ func _check_shortcuts(
 
 func _check_station_prompts(mission: Node2D, hud: MissionControlHud, player: PatchessePlayer) -> void:
 	var prompt := hud.find_child("InteractionPrompt", true, false) as Label
+	var keycap := hud.find_child("InteractionPromptKey", true, false) as Label
+	var prompt_panel := hud.find_child("InteractionPromptPanel", true, false) as Control
 	var terminal_station := mission.get_node("ComputerStation") as Node2D
 	player.global_position = terminal_station.global_position + Vector2(0.0, 36.0)
 	for _frame in range(3):
 		await physics_frame
-	_check(prompt.text.contains("[E]") and prompt.text.contains("terminal"), "Nearby terminal did not show its interaction prompt")
+	_check(prompt_panel.visible and keycap.text == "E" and prompt.text.to_lower().contains("terminal"), "Nearby terminal did not show its contextual key hint")
+	var prompt_center := prompt_panel.position + prompt_panel.size * 0.5
+	var station_screen_position := terminal_station.get_global_transform_with_canvas().origin
+	_check(absf(prompt_center.x - station_screen_position.x) < 120.0 and absf(prompt_center.y - station_screen_position.y) < 120.0, "Interaction hint was not placed beside the active station: center %s, size %s, position %s, target %s" % [prompt_center, prompt_panel.size, prompt_panel.position, station_screen_position])
+	var previous_interact_keys: Array[int] = []
+	for event in InputMap.action_get_events("interact"):
+		if event is InputEventKey and event.physical_keycode != 0:
+			previous_interact_keys.append(event.physical_keycode)
+	_input_manager._apply_keys("interact", [KEY_F11])
+	_input_manager.bindings_changed.emit()
+	_check(keycap.text == "F11", "Nearby interaction key hint did not reflect a remapped key")
+	_input_manager._apply_keys("interact", previous_interact_keys)
+	_input_manager.bindings_changed.emit()
 	player.global_position = terminal_station.global_position + Vector2(0.0, 100.0)
 	for _frame in range(3):
 		await physics_frame
-	_check(prompt.text.is_empty(), "Interaction prompt did not disappear outside station range")
+	_check(prompt.text.is_empty() and not prompt_panel.visible, "Interaction prompt did not disappear outside station range")
 
 
 func _check_reset_confirmation(game_menu: MissionGameMenu) -> void:
@@ -409,7 +485,12 @@ func _step_and_check(
 		if not button.disabled:
 			break
 		await process_frame
-	_check(not pending_state.is_empty() and not button.disabled, "Next Event should be enabled while an event is queued")
+	_check(
+		not pending_state.is_empty() and not button.disabled,
+		"Next Event should be enabled while an event is queued; pending=%s hud_pending=%s busy=%s has_session=%s api=%s" % [
+			pending_state.get("simulation", {}).get("pending_event_count", -1), hud.get("_pending_events"), hud.get("_busy"), hud.get("_has_session"), mission._api_client.connection_status,
+		]
+	)
 	button.pressed.emit()
 	var state := await _wait_for_state("paused", expected_time, -1.0)
 	_check(not state.is_empty(), "Next Event did not advance to virtual time %.2f" % expected_time)

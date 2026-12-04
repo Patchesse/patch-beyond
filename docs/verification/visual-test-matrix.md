@@ -7,7 +7,9 @@ La iteración Mission 00 agrega capturas de [Reception](screenshots/training-rec
 [COM](screenshots/training-com.png), [TLM](screenshots/training-telemetry.png),
 [NAV con un enlace activo](screenshots/training-nav-connected.png),
 [ENG](screenshots/training-eng-connected.png), [MCC](screenshots/workstation-control.png)
-y [pantalla de finalización](screenshots/training-complete.png).
+y [pantalla de finalización 8/8](screenshots/training-complete.png). La
+[estación COM sin conexión](screenshots/communications-workstation-offline.png)
+documenta el estado inicial de esa pantalla.
 El [texto largo de prueba](screenshots/training-long-copy-layout.png) comprueba el ajuste
 del sidebar con contenido extendido. La traducción completa de las nuevas vistas sigue pendiente.
 
@@ -26,6 +28,16 @@ visualmente después de cada captura.
 | 2560 × 1440 | Ventana | PASS; sin elementos HUD fuera de límites. | [Main 2560×1440](screenshots/main-windowed-2560x1440.png) |
 | 1920 × 1080 | Pantalla completa del monitor disponible | PASS; esta es la única resolución fullscreen observada en esta máquina. | [Fullscreen](screenshots/main-fullscreen-current-display.png) |
 
+La bienvenida del tutorial se capturó también en las cinco medidas:
+[1280×720](screenshots/tutorial-welcome-1280x720.png),
+[1366×768](screenshots/tutorial-welcome-1366x768.png),
+[1600×900](screenshots/tutorial-welcome-1600x900.png),
+[1920×1080](screenshots/tutorial-welcome-1920x1080.png) y
+[2560×1440](screenshots/tutorial-welcome-2560x1440.png). La prueba integrada
+capturó COM con estado Python real y **Next Event**, además de TLM con valor,
+unidad, procedencia, versión del modelo y hora de recepción visibles sin
+desplazar el paquete.
+
 Capturas complementarias a 1280 × 720:
 
 - [Prompt real de la estación](screenshots/interaction-prompt.png)
@@ -35,6 +47,8 @@ Capturas complementarias a 1280 × 720:
 - [Terminal desconectada](screenshots/command-terminal-disconnected.png) y
   [telemetría sin datos](screenshots/telemetry-empty.png)
 - [Confirmación de reinicio](screenshots/reset-confirmation.png)
+- [COM conectado y comando en tránsito](screenshots/training-command.png),
+  [telemetría recibida](screenshots/training-telemetry.png) y [misión completa](screenshots/training-complete.png)
 
 La captura de HUD conectado se produce solo si el ejecutor encuentra una API
 local nueva en `127.0.0.1:8765`. Las capturas de terminal y telemetría vacías
@@ -55,6 +69,10 @@ valores reales se valida aparte mediante la prueba funcional.
 - No se vieron paneles fuera del viewport ni desbordes horizontales en las
   regiones verificadas. El contenido vertical del sidebar y los paneles se
   desplaza en lugar de solaparse.
+- El estado de propagación COM cabe en una línea junto al esquema del vehículo;
+  TLM mantiene visible la unidad y la procedencia del último paquete.
+- La prueba gráfica pasó aunque Godot no pudo escribir el log ni la caché de
+  shaders del perfil aislado; este aviso no impidió generar ni revisar PNG.
 
 ## Pendiente de validación manual
 

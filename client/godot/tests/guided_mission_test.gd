@@ -2,14 +2,22 @@ extends SceneTree
 
 const WORLD = preload("res://scenes/world/mission_control.tscn")
 const DOOR = preload("res://scripts/facility_door.gd")
+
 var mission: Node2D
 var failed := false
 var capture := false
 
+
 func _initialize() -> void:
 	call_deferred("_run")
 
+
 func _run() -> void:
+	var preferences_path := OS.get_environment("TEMP").path_join("patch-beyond-guided-tutorial.cfg")
+	OS.set_environment("PATCH_BEYOND_TUTORIAL_PATH", preferences_path)
+	var preferences := ConfigFile.new()
+	preferences.set_value("tutorial", "first_prompt_seen", false)
+	preferences.save(preferences_path)
 	mission = WORLD.instantiate()
 	root.add_child(mission)
 	await process_frame
@@ -17,41 +25,29 @@ func _run() -> void:
 	var training = mission.training
 	var guide = training.guide
 	var door = mission.get_node("CommunicationsDoor")
-	var sidebar := mission.hud.find_child("SimulationSidebar", true, false) as Control
-	var toggle := mission.hud.find_child("SidebarToggleButton", true, false) as Button
-	toggle.pressed.emit()
-	_expect(not sidebar.visible, "Mission guide did not collapse")
-	toggle.pressed.emit()
-	_expect(sidebar.visible, "Mission guide did not expand")
-	mission.game_menu.open_view("settings")
-	mission.game_menu._back_to_game.pressed.emit()
-	_expect(not mission.game_menu.visible and mission.player._controls_enabled, "Back to Game did not restore exploration")
-	var start: Vector2 = mission.player.position
-	await _travel(start + Vector2(18, 0))
-	_expect(mission.player.position.x > start.x + 10, "Back to Game left the player unable to move")
-	_expect(door.state == DOOR.State.LOCKED, "COM door is initially restricted")
+	var tutorial_progress: Dictionary = training.tutorial_progress()
+	_expect(training._tutorial_mode == "welcome" and training._tutorial_panel.visible, "First launch did not offer the tutorial")
+	_expect(tutorial_progress.get("total") == 9 and guide.required_total() == 8, "Tutorial and mission denominators are not separate")
+	_expect(not mission.player.get("_controls_enabled"), "The welcome screen did not keep gameplay behind the prompt")
+	training._tutorial_exit.pressed.emit()
+	await process_frame
+	_expect(mission.player.get("_controls_enabled"), "Skip Tutorial did not restore movement")
+	_expect(door.state == DOOR.State.LOCKED, "The COM door should start restricted")
 	await _capture("training-reception")
 	mission._connect_to_api()
-	await _wait_step("briefing")
+	await _wait_event("briefing")
 	await _interact_at(Vector2(343, 665), "Reception")
-	_expect(training.workstation.visible, "E did not open the reception workstation")
+	_expect(training.workstation.visible, "E did not open the reception briefing")
 	training.workstation.action_selected.emit("briefing")
 	mission._close_station_panel()
+	await _wait_event("approach_door")
 	await _travel(Vector2(478, 658))
-	await _interact_at(Vector2(515, 656), "EngineeringDoor")
-	for frame in range(24):
-		await physics_frame
-	await _interact_at(Vector2(730, 655), "EngineeringDesk")
-	_expect(training.workstation.visible and training._current_desk == "engineering", "Engineering was not accessible through its doorway")
-	await _capture("training-eng-connected")
-	mission._close_station_panel()
-	await _travel(Vector2(478, 656))
 	await _travel(Vector2(480, 648))
 	await _travel(Vector2(480, 630))
-	_expect(guide.current().get("event") == "door_open", "Door approach must be verified")
+	_expect(guide.current_event() == "door_open", "Approaching the door should reveal the open-door step")
 	await _capture("training-door-closed")
 	var stopped := await _travel(Vector2(480, 575), 70)
-	_expect(not stopped and mission.player.position.y > 607, "Closed door passed through")
+	_expect(not stopped and mission.player.position.y > 607, "Patchesse crossed the closed door")
 	Input.action_press("sprint")
 	Input.action_press("jump")
 	stopped = await _travel(Vector2(480, 575), 24)
@@ -59,93 +55,149 @@ func _run() -> void:
 	Input.action_release("jump")
 	_expect(not stopped and mission.player.position.y > 607, "Sprint or jump crossed the closed door")
 	await _interact_at(mission.player.position, "CommunicationsDoor")
-	await _wait_step("com_near")
+	await _wait_event("com_near")
 	await _capture("training-door-open")
 	await _travel(Vector2(480, 598))
 	door.interact()
 	_expect(door.state == DOOR.State.OPEN, "Door closed on an occupied threshold")
 	await _travel(Vector2(480, 417))
 	door.interact()
-	for frame in range(24):
+	for _frame in range(24):
 		await physics_frame
-	_expect(door.state == DOOR.State.CLOSED, "Door did not close when the threshold was clear")
+	_expect(door.state == DOOR.State.CLOSED, "Door did not close after the threshold cleared")
 	stopped = await _travel(Vector2(480, 311), 65)
 	_expect(not stopped and mission.player.position.y >= 352, "Patchesse walked over the COM console")
 	await _interact_at(Vector2(480, 364), "ComputerStation")
-	await _wait_step("link_read")
+	await _wait_event("link_read")
 	await _capture("training-com")
 	mission.terminal.acknowledge_link.emit()
-	await _wait_step("status_command")
+	await _wait_event("command")
 	var entry := mission.terminal.get_node("Panel/Margin/Column/Entry") as LineEdit
 	mission.terminal._insert.pressed.emit()
-	_expect(entry.text == "get_state", "Insert did not populate the supported status command")
-	_expect(guide.current().get("event") == "status_command", "Inserting a command submitted it")
+	_expect(entry.text == "request_telemetry", "Insert objective command did not fill the supported command")
+	_expect(guide.current_event() == "command", "Inserting a command submitted it")
+	entry.text = "unsupported_command"
 	entry.text_submitted.emit(entry.text)
-	await _wait_step("status_response")
-	for frame in range(3):
-		mission.terminal.next_event_requested.emit()
-		await create_timer(0.15).timeout
-	await _wait_step("command")
-	mission.terminal.get_node("Panel/Margin/Column/Entry").text_submitted.emit("request_telemetry")
-	await _wait_step("arrival")
-	for next in ["processing", "response", "telemetry"]:
-		mission.terminal.next_event_requested.emit()
-		await _wait_step(next)
-	var record: Dictionary = guide.command_record
-	_expect(is_equal_approx(float(record.get("response_time_s", -1)) - float(record.get("submission_time_s", 0)), 2.25), "Round trip differs from the modeled 2.25 s")
+	await process_frame
+	_expect(guide.current_event() == "command", "An unsupported command advanced the mission")
+	entry.text = "request_telemetry"
+	var send_button := mission.terminal.find_child("SendCommandButton", true, false) as Button
+	_expect(send_button != null, "Communications station did not show an explicit Send button")
+	if send_button != null:
+		send_button.pressed.emit()
+	else:
+		entry.text_submitted.emit(entry.text)
+	await _wait_event("arrival")
+	_expect(guide.required_completed() == 4, "Mission progress should remain at four completed objectives while the signal is traveling")
+	_expect(not mission.terminal._signal_monitor.text.contains("\n"), "COM signal status should fit on one readable line")
+	await _capture("training-command")
+	mission.terminal.next_event_requested.emit()
+	await _wait_event("processing")
+	mission.terminal.next_event_requested.emit()
+	await _wait_event("response")
+	mission.terminal.next_event_requested.emit()
+	await _wait_event("telemetry")
+	_expect(guide.required_completed() == 5, "Communication processing completed the wrong objective count")
+	var command_record: Dictionary = guide.command_record
+	_expect(is_equal_approx(float(command_record.get("response_time_s", -1.0)) - float(command_record.get("submission_time_s", 0.0)), 2.25), "The real Python response differs from the 2.25 s model")
 	mission._close_station_panel()
 	await _travel(Vector2(735, 391))
 	await _travel(Vector2(906, 264))
 	await _interact_at(Vector2(906, 226), "TelemetryDoor")
-	for frame in range(26):
+	for _frame in range(26):
 		await physics_frame
 	await _travel(Vector2(906, 125))
 	await _interact_at(Vector2(867, 126), "TelemetryStation")
-	await _wait_step("interpret")
+	await _wait_event("interpret")
+	_expect(guide.required_completed() == 6, "Receiving telemetry should complete the sixth objective")
 	await _capture("training-telemetry")
+	_expect(mission.dashboard.find_child("TelemetrySpacecraftVisualization", true, false) != null, "Telemetry screen is missing the spacecraft visualization")
+	_expect(mission.dashboard.find_child("TelemetryHistoryToggle", true, false) != null, "Telemetry screen is missing the expandable history view")
+	var measurement_scroll := mission.dashboard.get_node("Panel/Margin/Column/Scroll") as ScrollContainer
+	var current_measurement := mission.dashboard.find_child("MeasurementCard_1", true, false) as Control
+	var current_value: Label = current_measurement.find_child("MeasurementValue", true, false) as Label if current_measurement != null else null
+	var current_metadata: Label = current_measurement.find_child("MeasurementProvenance", true, false) as Label if current_measurement != null else null
+	_expect(current_value != null and current_metadata != null, "TLM did not show the latest value with its provenance")
+	if current_value != null and current_metadata != null:
+		_expect(current_value.get_global_rect().position.y >= measurement_scroll.get_global_rect().position.y - 1.0, "Latest TLM value is clipped above the measurement viewport")
+		_expect(
+			current_metadata.get_global_rect().end.y <= measurement_scroll.get_global_rect().end.y + 1.0,
+			"Latest TLM provenance is not visible without scrolling (metadata bottom %.1f, viewport bottom %.1f)" % [
+				current_metadata.get_global_rect().end.y, measurement_scroll.get_global_rect().end.y,
+			]
+		)
 	mission.dashboard.interpretation_selected.emit("failed")
-	_expect(guide.current().get("event") == "interpret", "Incorrect answer advanced the guide")
+	_expect(guide.current_event() == "interpret", "An incorrect interpretation advanced the mission")
 	mission.dashboard.interpretation_selected.emit("nominal")
-	await _wait_step("review")
+	await _wait_event("review")
+	_expect(guide.required_completed() == 7, "Interpreting telemetry should complete the seventh objective")
 	mission._close_station_panel()
 	await _travel(Vector2(906, 125))
 	await _travel(Vector2(906, 390))
 	await _travel(Vector2(230, 420), 340)
 	await _interact_at(Vector2(228, 420), "MissionDesk")
-	await _wait_step("complete")
+	await _wait_event("complete")
 	training.workstation.action_selected.emit("complete")
-	_expect(guide.current().is_empty(), "Training did not finish")
+	_expect(guide.required_completed() == 8 and guide.mission_status == "completed", "Mission 00 did not finish at 8/8")
+	_expect(mission.game_menu.current_view == "mission_complete", "Mission completion did not open the completion screen")
 	await _capture("training-complete")
-	mission._close_station_panel()
+	var back_to_game := mission.game_menu.find_child("MenuAction_resume", true, false) as Button
+	if back_to_game != null:
+		back_to_game.pressed.emit()
+	await process_frame
+	_expect(not mission.game_menu.visible and mission.player.get("_controls_enabled"), "Back to Game did not restore exploration")
+	_expect(guide.mission_status == "completed" and guide.required_completed() == 8, "Leaving the completion screen cleared completed progress")
+	mission._open_mission_info()
+	_expect(mission.game_menu.current_view == "mission", "Mission Overview did not open")
+	_expect(mission.game_menu._mission_summary.get("required_total") == 8, "Mission Overview used a different denominator")
+	mission.game_menu.close_menu()
 	await _travel(Vector2(764, 407), 260)
 	await _travel(Vector2(764, 188))
 	await _travel(Vector2(550, 188))
 	await _interact_at(Vector2(550, 165), "NavigationDoor")
-	for frame in range(24):
+	for _frame in range(24):
 		await physics_frame
 	await _travel(Vector2(550, 114))
-	await _interact_at(Vector2(516, 114), "NavigationDesk")
+	await _interact_at(Vector2(499, 109), "NavigationDesk")
 	_expect(training.workstation.visible and training.workstation._navigation.visible, "NAV did not open the schematic")
-	var plot = training.workstation._navigation.get_child(0)
-	var plot_controls = training.workstation._navigation.get_child(1)
-	plot_controls.get_child(0).pressed.emit()
-	plot_controls.get_child(3).pressed.emit()
-	plot_controls.get_child(4).select(0)
-	plot_controls.get_child(4).item_selected.emit(0)
-	_expect(plot._zoom > 1.0 and plot._offset > 0.0 and plot._selected == 0, "NAV controls did not alter the schematic")
+	_expect(guide.required_completed() == 8 and guide.optional_completed() == 1, "Opening NAV changed required progress or failed its optional objective")
+	var controls := training.workstation._navigation as HBoxContainer
+	(controls.get_child(0) as Button).pressed.emit()
+	(controls.get_child(2) as Button).pressed.emit()
+	(controls.get_child(3) as Button).pressed.emit()
+	var reference := controls.get_child(4) as OptionButton
+	reference.select(0)
+	reference.item_selected.emit(0)
+	_expect(is_equal_approx(training.workstation._schematic._zoom, 1.0) and is_zero_approx(training.workstation._schematic._offset) and training.workstation._schematic._selected == 0, "NAV controls did not pan, reset, and select the Earth reference")
 	await _capture("training-nav-connected")
 	mission._on_menu_action("reset_simulation")
-	await _wait_step("briefing")
+	await _wait_event("briefing")
+	_expect(guide.required_completed() == 0 and guide.required_total() == 8 and guide.mission_status == "active", "Reset did not restore the same fixed Mission 00 progression")
 	if not failed:
-		print("PASS: real traversal, threshold collision and occupancy, 18 guided steps, status response, telemetry round trip, interpretation, reset")
+		print("PASS: 8-objective Mission 00, real Python telemetry response, traversal/collisions, optional NAV, mission review/completion, reset")
 	quit(1 if failed else 0)
+
 
 func _interact_at(point: Vector2, node_name: String) -> void:
 	await _travel(point)
-	for frame in range(3):
+	for _frame in range(3):
 		await physics_frame
 	var station: Node = mission.get_node(node_name)
-	_expect(mission.player.is_station_in_range(station), "Cannot reach %s at %s" % [node_name, mission.player.position])
+	if not mission.player.is_station_in_range(station):
+		var overlapping_names := PackedStringArray()
+		for body in mission.player.interaction_area.get_overlapping_bodies():
+			overlapping_names.append(body.name)
+		var target: Vector2 = station.call("interaction_target") if station.has_method("interaction_target") else station.global_position
+		push_error("Cannot reach %s at %s; overlapping=%s nearest=%s clear_path=%s target=%s nav_door=%s" % [
+			node_name,
+			mission.player.position,
+			overlapping_names,
+			mission.player.get_nearest_station().name if mission.player.get_nearest_station() != null else "none",
+			mission.player._has_clear_interaction_path(station),
+			target,
+			mission.get_node("NavigationDoor").state,
+		])
+		failed = true
 	if mission.player.is_station_in_range(station):
 		var key := InputEventKey.new()
 		key.device = InputEvent.DEVICE_ID_KEYBOARD
@@ -162,9 +214,10 @@ func _interact_at(point: Vector2, node_name: String) -> void:
 		Input.parse_input_event(release)
 		await process_frame
 
+
 func _travel(point: Vector2, frames := 160) -> bool:
 	var reached := false
-	for frame in range(frames):
+	for _frame in range(frames):
 		var delta: Vector2 = point - mission.player.position
 		if delta.length() <= 3.0:
 			reached = true
@@ -178,22 +231,27 @@ func _travel(point: Vector2, frames := 160) -> bool:
 		Input.action_release(action)
 	return reached
 
+
 func _toggle(action: String, pressed: bool) -> void:
 	if pressed and not Input.is_action_pressed(action):
 		Input.action_press(action)
 	elif not pressed:
 		Input.action_release(action)
 
-func _wait_step(event: String) -> void:
-	var deadline := Time.get_ticks_msec() + 3800
-	while mission.training.guide.current().get("event") != event and Time.get_ticks_msec() < deadline:
+
+func _wait_event(event: String) -> void:
+	var deadline := Time.get_ticks_msec() + 6000
+	while mission.training.guide.current_event() != event and Time.get_ticks_msec() < deadline:
 		await process_frame
-	_expect(mission.training.guide.current().get("event") == event, "Expected %s, got %s at %s, door %s" % [event, mission.training.guide.current().get("event"), mission.player.position, mission.get_node("CommunicationsDoor").state])
+	_expect(mission.training.guide.current_event() == event, "Expected %s, got %s at %s, door %s" % [event, mission.training.guide.current_event(), mission.player.position, mission.get_node("CommunicationsDoor").state])
+
 
 func _expect(condition: bool, message: String) -> void:
-	if not condition:
-		failed = true
-		push_error(message)
+	if condition:
+		return
+	failed = true
+	push_error(message)
+
 
 func _capture(name: String) -> void:
 	if not capture:

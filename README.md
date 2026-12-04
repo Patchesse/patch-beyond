@@ -154,9 +154,10 @@ godot --headless --path client/godot --editor --quit
 godot --headless --path client/godot --quit-after 5
 ```
 
-The project includes two live-scene GDScript regressions. Start a **fresh**
-Python API process for each test because the service keeps one in-memory
-session and a new Godot client cannot reattach to an existing token:
+The project includes live-scene GDScript regressions for movement, UI/API,
+Mission 00 and visual layout. Start a **fresh** Python API process for each
+integration test because the service keeps one in-memory session and a new
+Godot client cannot reattach to an existing token:
 
 ```powershell
 $env:PATCH_BEYOND_API_PORT = "18789"
@@ -170,16 +171,42 @@ $env:PATCH_BEYOND_API_PORT = "18789"
 & "C:\Tools\Godot\Godot_v4.7.2-stable_win64_console.exe" --headless --path ".\client\godot" --script "res://tests/movement_smoke_test.gd"
 ```
 
-Restart the API on a clean port/session before running:
+Restart the API on a clean port/session before each of these integration tests:
 
 ```powershell
 & "C:\Tools\Godot\Godot_v4.7.2-stable_win64_console.exe" --headless --path ".\client\godot" --script "res://tests/phase_b_functional_test.gd"
+& "C:\Tools\Godot\Godot_v4.7.2-stable_win64_console.exe" --headless --path ".\client\godot" --script "res://tests/guided_mission_test.gd"
+```
+
+Mission progress can be tested without starting the API. The visual test opens
+the project window and saves screenshots under `docs/verification/screenshots/`:
+
+```powershell
+& "C:\Tools\Godot\Godot_v4.7.2-stable_win64_console.exe" --headless --path ".\client\godot" --script "res://tests/mission_progress_test.gd"
+& "C:\Tools\Godot\Godot_v4.7.2-stable_win64.exe" --path ".\client\godot" --script "res://tests/visual_capture_test.gd"
+```
+
+For refreshed Mission 00 screenshots with a real Python response, start a fresh
+API in one terminal and run the guided test in graphical mode from another.
+Do not use `--headless` with `--capture-training`; those captures wait for a
+rendered frame:
+
+```powershell
+$env:PATCH_BEYOND_API_PORT = "18789"
+python -m patch_beyond.api --port 18789
+```
+
+```powershell
+$env:PATCH_BEYOND_API_PORT = "18789"
+& "C:\Tools\Godot\Godot_v4.7.2-stable_win64_console.exe" --path ".\client\godot" --script "res://tests/guided_mission_test.gd" -- --capture-training
 ```
 
 The reports distinguish Python/API tests, Godot headless tests, and remaining
 visual/manual checks. See [`docs/verification/VVP.md`](docs/verification/VVP.md),
 [`docs/verification/RTM.md`](docs/verification/RTM.md), and
 [`docs/verification/ui-functional-matrix.md`](docs/verification/ui-functional-matrix.md).
+For the new tutorial and progressive Mission 00 flow, see
+[`docs/research/phase-b-intuitive-ux-report.md`](docs/research/phase-b-intuitive-ux-report.md).
 
 ## Requirements and limitations
 

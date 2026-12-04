@@ -15,6 +15,7 @@ var training := TRAINING.new()
 @onready var refresh_timer: Timer = $RefreshTimer
 
 var _request_context: Dictionary = {}
+var _request_session: Dictionary = {}
 var _busy_requests: Dictionary = {}
 var _simulation_running := false
 var _advance_in_flight := false
@@ -30,6 +31,7 @@ func _ready() -> void:
 	training.setup(self)
 	player.interaction_requested.connect(_on_station_interaction)
 	player.nearby_station_changed.connect(_on_nearby_station_changed)
+	_input_manager.bindings_changed.connect(_refresh_nearby_interaction_hint)
 	hud.connect_requested.connect(_connect_to_api)
 	hud.pause_requested.connect(_pause_simulation)
 	hud.resume_requested.connect(_resume_simulation)
@@ -168,7 +170,12 @@ func _submit_command(command_type: String, parameters: Dictionary) -> void:
 	terminal.set_submission_pending(true)
 	_pending_command_type = command_type
 	var request := _api_client.submit_command(command_type, parameters)
-	_track(request, "guided_command" if training.com_active else "command")
+	var context := "command"
+	if training.tutorial_active:
+		context = "tutorial_command"
+	elif training.com_active:
+		context = "guided_command"
+	_track(request, context)
 
 
 func _request_telemetry_command() -> void:
@@ -188,8 +195,14 @@ func _on_station_interaction(station: Node) -> void:
 
 func _on_nearby_station_changed(station: Node2D) -> void:
 	training.nearby(station)
+	if not bool(player.get("_controls_enabled")) or game_menu.is_menu_open() or terminal.visible or dashboard.visible or training.workstation.visible:
+		hud.set_interaction_hint()
+		return
 	if station is DOOR:
-		hud.set_interaction_hint("[%s] %s" % [_input_manager.get_binding_text("interact"), station.prompt()])
+		hud.set_interaction_hint(
+			"[%s] %s" % [_input_manager.get_binding_text("interact"), station.prompt()],
+			station.get_global_transform_with_canvas().origin
+		)
 		return
 	if station == null or not station is MissionStation:
 		hud.set_interaction_hint()
@@ -209,11 +222,19 @@ func _on_nearby_station_changed(station: Node2D) -> void:
 		"control":
 			prompt_key = "TRAINING_PROMPT_CONTROL"
 		_:
-			hud.set_interaction_hint("[%s] Use %s" % [
-				_input_manager.get_binding_text("interact"), tr(station.title_key),
-			])
+			hud.set_interaction_hint(
+				"[%s] Use %s" % [_input_manager.get_binding_text("interact"), tr(station.title_key)],
+				station.get_global_transform_with_canvas().origin
+			)
 			return
-	hud.set_interaction_hint("[%s] %s" % [_input_manager.get_binding_text("interact"), tr(prompt_key)])
+	hud.set_interaction_hint(
+		"[%s] %s" % [_input_manager.get_binding_text("interact"), tr(prompt_key)],
+		station.get_global_transform_with_canvas().origin
+	)
+
+
+func _refresh_nearby_interaction_hint() -> void:
+	_on_nearby_station_changed(player.get_nearest_station())
 
 
 func _open_terminal() -> void:
@@ -222,6 +243,7 @@ func _open_terminal() -> void:
 	dashboard.visible = false
 	terminal.visible = true
 	player.set_controls_enabled(false)
+	hud.set_interaction_hint()
 	terminal.focus_entry()
 	if _api_client.has_session():
 		_track(_api_client.read_state(), "state")
@@ -236,6 +258,9 @@ func _open_dashboard() -> void:
 	terminal.visible = false
 	dashboard.visible = true
 	player.set_controls_enabled(false)
+	hud.set_interaction_hint()
+	training.telemetry_active = true
+	training.tutorial_event("telemetry_opened")
 	dashboard.set_request_enabled(_api_client.has_session())
 	dashboard.set_status("waiting" if _api_client.has_session() else "lost")
 	if _api_client.has_session():
@@ -247,17 +272,26 @@ func _open_mission_info() -> void:
 
 
 func _close_station_panel() -> void:
+	var was_open := terminal.visible or dashboard.visible or training.workstation.visible
 	training.clear_panels()
 	terminal.visible = false
 	dashboard.visible = false
-	player.set_controls_enabled(not game_menu.is_menu_open())
+	var tutorial_welcome := training._tutorial_mode in ["welcome", "complete", "lesson_review_complete"]
+	player.set_controls_enabled(not game_menu.is_menu_open() and not tutorial_welcome)
+	_refresh_nearby_interaction_hint()
+	_refresh_nearby_interaction_hint()
 	get_viewport().gui_release_focus()
 	hud.restore_focus()
+	if was_open:
+		training.tutorial_event("computer_closed")
 
 
 func _on_menu_visibility_changed(is_open: bool) -> void:
 	var return_to_game := not is_open and not terminal.visible and not dashboard.visible and not training.workstation.visible
-	player.set_controls_enabled(return_to_game)
+	var tutorial_welcome := training._tutorial_mode in ["welcome", "complete", "lesson_review_complete"]
+	player.set_controls_enabled(return_to_game and not tutorial_welcome)
+	if return_to_game:
+		_refresh_nearby_interaction_hint()
 	if return_to_game:
 		hud.restore_focus()
 	if not is_open and _help_opened_by_shortcut:
@@ -266,6 +300,10 @@ func _on_menu_visibility_changed(is_open: bool) -> void:
 
 
 func _on_menu_action(action: String) -> void:
+	if action.begins_with("tutorial_lesson:"):
+		game_menu.close_menu()
+		training.open_tutorial_lesson(action.get_slice(":", 1).to_int())
+		return
 	match action:
 		"terminal":
 			_open_terminal()
@@ -274,6 +312,12 @@ func _on_menu_action(action: String) -> void:
 		"reset_simulation":
 			if _require_connected_session():
 				_track(_api_client.reset_simulation(), "reset")
+		"tutorial":
+			game_menu.close_menu()
+			training.open_tutorial()
+		"review_results":
+			game_menu.close_menu()
+			training.open_results()
 		"quit":
 			get_tree().quit()
 
@@ -306,6 +350,8 @@ func _request_state(context: String) -> void:
 
 func _track(request_id: int, context: String) -> void:
 	_request_context[request_id] = context
+	if context == "training_events":
+		_request_session[request_id] = _active_session_id
 	if context in ["health", "reset", "pause", "resume", "step", "time_scale", "advance"]:
 		_busy_requests[request_id] = true
 		hud.set_operation_pending(true)
@@ -320,12 +366,16 @@ func _on_api_request_completed(
 ) -> void:
 	var context := str(_request_context.get(request_id, ""))
 	_request_context.erase(request_id)
+	var request_session := str(_request_session.get(request_id, ""))
+	_request_session.erase(request_id)
+	if context == "training_events" and request_session != _active_session_id:
+		return
 	if _busy_requests.has(request_id):
 		_busy_requests.erase(request_id)
 		hud.set_operation_pending(not _busy_requests.is_empty())
 	if context == "advance":
 		_advance_in_flight = false
-	if context in ["command", "guided_command"]:
+	if context in ["command", "guided_command", "tutorial_command"]:
 		terminal.set_submission_pending(false)
 	if not succeeded:
 		_simulation_running = false
@@ -333,11 +383,13 @@ func _on_api_request_completed(
 		hud.show_error(error_message)
 		if context == "health":
 			hud.set_connection_status(_api_client.connection_status)
-		if context in ["command", "guided_command"]:
+		if context in ["command", "guided_command", "tutorial_command"]:
 			terminal.show_feedback(error_message)
 			if context == "guided_command":
 				training.guide.status = error_message
 				training.guide.changed.emit()
+			if context == "tutorial_command":
+				training.tutorial_error(error_message)
 			if _pending_command_type == "request_telemetry":
 				dashboard.set_status("lost" if _api_client.connection_status == "disconnected" else "invalid")
 			_pending_command_type = ""
@@ -370,31 +422,51 @@ func _on_api_request_completed(
 			hud.show_message(tr("UI_CONNECTED_SESSION"))
 			var state: Dictionary = payload.get("state", {})
 			_apply_state(state)
+			if game_menu.current_view == "mission_complete":
+				game_menu.close_menu()
 			_track(_api_client.read_command_catalog(), "command_catalog")
-		"state", "pause", "resume", "time_scale":
+		"state", "time_scale":
 			_apply_state(payload)
-		"step", "advance":
+		"pause":
+			_apply_state(payload)
+			if payload.get("simulation", {}).get("status") == "paused":
+				training.tutorial_event("clock_paused")
+		"resume":
+			_apply_state(payload)
+			if payload.get("simulation", {}).get("status") == "running":
+				training.tutorial_event("clock_resumed")
+		"step":
 			var state: Dictionary = payload.get("state", {})
 			_apply_state(state)
-			if context == "step" and payload.get("event") == null:
+			if payload.get("event") != null:
+				training.tutorial_event("clock_next_event")
+			else:
 				hud.show_message(tr("UI_NO_PENDING_EVENTS"))
+		"advance":
+			var state: Dictionary = payload.get("state", {})
+			_apply_state(state)
 			if context == "advance" and _queued_real_seconds > 0.0 and _simulation_running:
 				_send_advance(_queued_real_seconds)
-		"command", "guided_command":
+		"command", "guided_command", "tutorial_command":
 			var command: Dictionary = payload.get("command", {})
 			if context == "guided_command":
 				training.guide.accept_command(command)
 				_request_state("state")
+			elif context == "tutorial_command":
+				training.tutorial_command_accepted(command)
+				_request_state("state")
 			terminal.update_commands([command])
 			hud.set_current_command(command)
 			_pending_command_type = ""
+			if context == "command":
+				_request_state("state")
 		"command_catalog":
 			var commands: Array = payload.get("commands", [])
 			terminal.set_command_catalog(commands)
 		"telemetry":
 			if not _active_session_id.is_empty() and payload.get("session_id") != _active_session_id:
 				return
-			if not dashboard.update_telemetry(payload):
+			if not dashboard.update_telemetry(payload, training._state):
 				hud.show_error(tr("UI_TELEMETRY_INVALID"))
 			else:
 				training.telemetry_loaded(payload)

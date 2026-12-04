@@ -12,12 +12,16 @@ var _panel: PanelContainer
 var _action_buttons: Dictionary = {}
 var _capture_buttons: Dictionary = {}
 var _mission_state: Dictionary = {}
+var _mission_summary: Dictionary = {}
+var _mission_details := ""
 var _confirmation: Control
 var _confirm_reset_button: Button
 var _cancel_reset_button: Button
 var _back_to_game: Button
 var _input_manager: PatchBeyondInputManager
 var _api_client: PatchBeyondApiClient
+var _tutorial_lesson_selector: OptionButton
+var _tutorial_lesson_index := 0
 
 
 func _ready() -> void:
@@ -55,6 +59,25 @@ func set_mission_state(state: Dictionary) -> void:
 	_mission_state = state.duplicate(true)
 	if visible and current_view == "mission":
 		_build_view()
+
+
+func set_mission_summary(summary: Dictionary, details: String) -> void:
+	_mission_summary = summary.duplicate(true)
+	_mission_details = details
+	if visible and current_view in ["mission", "mission_complete"]:
+		_build_view()
+
+
+func open_mission_complete(summary: Dictionary) -> void:
+	_mission_summary = summary.duplicate(true)
+	open_view("mission_complete")
+
+
+func request_reset_confirmation() -> void:
+	if not visible:
+		open_view("menu")
+	_confirmation.visible = true
+	_cancel_reset_button.grab_focus()
 
 
 func set_session_available(available: bool) -> void:
@@ -200,7 +223,7 @@ func _build_view() -> void:
 	_action_buttons.clear()
 	_capture_buttons.clear()
 	_status.text = ""
-	_back_to_game.visible = current_view != "menu"
+	_back_to_game.visible = current_view not in ["menu", "mission_complete"]
 	match current_view:
 		"menu":
 			_build_main_menu()
@@ -212,6 +235,8 @@ func _build_view() -> void:
 			_build_settings()
 		"mission":
 			_build_mission_info()
+		"mission_complete":
+			_build_mission_complete()
 		_:
 			current_view = "menu"
 			_build_main_menu()
@@ -223,6 +248,7 @@ func _build_main_menu() -> void:
 	_add_action_button(tr("MENU_CONTROLS"), "controls")
 	_add_action_button(tr("MENU_SETTINGS"), "settings")
 	_add_action_button(tr("MENU_MISSION_INFO"), "mission")
+	_add_action_button("Tutorial", "tutorial")
 	_add_action_button(tr("MENU_HELP"), "help")
 	_add_action_button(tr("MENU_TERMINAL"), "terminal")
 	_add_action_button(tr("MENU_TELEMETRY"), "telemetry")
@@ -233,14 +259,26 @@ func _build_main_menu() -> void:
 
 func _build_help() -> void:
 	_title.text = tr("HELP_TITLE")
-	_add_label(tr("HELP_MOVEMENT"))
-	_add_label(tr("HELP_INTERACTION"))
-	_add_label(tr("HELP_PANELS"))
-	_add_label(tr("HELP_MOUSE"))
-	_add_label(tr("HELP_SCIENCE"))
-	_add_label(tr("HELP_CONTROLS_TITLE"))
-	for action in _input_manager.DEFAULT_BINDINGS:
-		_add_label("%s — %s" % [tr("CONTROL_" + str(action).to_upper()), _input_manager.get_binding_text(action)])
+	_add_help_category("Movement", tr("HELP_MOVEMENT"))
+	_add_help_category("Interaction", tr("HELP_INTERACTION"))
+	_add_help_category("Computers", tr("HELP_PANELS"))
+	_add_help_category("Scientific commands", tr("HELP_SCIENCE"))
+	_add_help_category("Simulation time", "Pause, Resume, and Next Event control the Python virtual clock. They do not pause Patchesse's movement.")
+	_add_help_category("Mission objectives", "The sidebar shows the current required objective. Mission Details lists completed, current, and optional objectives separately.")
+	_add_action_button("Start or replay tutorial", "tutorial")
+	var lesson_row := HBoxContainer.new()
+	_content.add_child(lesson_row)
+	_tutorial_lesson_selector = OptionButton.new()
+	_tutorial_lesson_selector.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for lesson in ["Movement", "Sprint", "Crouch", "Jump", "Interaction", "Computer operation", "Virtual commands", "Simulation controls", "Telemetry"]:
+		_tutorial_lesson_selector.add_item("Review · " + lesson)
+	_tutorial_lesson_selector.item_selected.connect(func(index: int) -> void: _tutorial_lesson_index = index)
+	lesson_row.add_child(_tutorial_lesson_selector)
+	var lesson_button := Button.new()
+	lesson_button.text = "Review lesson"
+	lesson_button.pressed.connect(func() -> void: _on_menu_action("tutorial_lesson"))
+	lesson_row.add_child(lesson_button)
+	_add_action_button("Review controls", "controls")
 	_add_action_button(tr("MENU_BACK"), "menu")
 
 
@@ -293,20 +331,63 @@ func _build_settings() -> void:
 	scale.value = _input_manager.get_ui_scale()
 	scale.value_changed.connect(_input_manager.set_ui_scale)
 	_content.add_child(scale)
+	var hints := CheckButton.new()
+	hints.name = "ShowAllControlHints"
+	hints.text = "Show extended control hints while exploring"
+	hints.button_pressed = _input_manager.get_show_control_hints()
+	hints.toggled.connect(_input_manager.set_show_control_hints)
+	_content.add_child(hints)
 	_add_action_button(tr("MENU_BACK"), "menu")
 
 
 func _build_mission_info() -> void:
 	_title.text = tr("MISSION_INFO_TITLE")
+	if not _mission_details.is_empty():
+		_add_label(_mission_details)
+	else:
+		_add_label("Mission objectives will appear after the local simulator starts.")
 	var simulation: Dictionary = _mission_state.get("simulation", {})
 	var spacecraft: Dictionary = _mission_state.get("spacecraft", {})
-	_add_label(tr("MISSION_INFO_DESCRIPTION"))
-	_add_label("%s: %s" % [tr("UI_API_STATUS"), tr("UI_API_CONNECTED") if _api_client.has_session() else tr("UI_API_DISCONNECTED")])
-	_add_label("%s: %s" % [tr("UI_STATUS"), str(simulation.get("status", tr("UI_UNKNOWN")))])
-	_add_label("%s: %s" % [tr("UI_TIME"), str(simulation.get("current_time_s", tr("UI_UNKNOWN")))])
-	_add_label("%s: %s" % [tr("UI_MISSION_STATUS"), str(spacecraft.get("operational_status", tr("UI_UNKNOWN")))])
-	_add_label(tr("UI_SIMULATED_ONLY"))
+	_add_label("Session: %s · Clock: %s" % [str(_mission_state.get("session_id", "not started")), str(simulation.get("status", "paused"))])
+	_add_label("Virtual time: %.3f s · Spacecraft status: %s" % [float(simulation.get("current_time_s", 0.0)), str(spacecraft.get("operational_status", "Unavailable"))])
+	_add_label("Optional objectives: %d/%d · %s" % [int(_mission_summary.get("optional_completed", 0)), int(_mission_summary.get("optional_total", 0)), str(_mission_summary.get("mission_status", "not started"))])
 	_add_action_button(tr("MENU_BACK"), "menu")
+
+
+func _build_mission_complete() -> void:
+	_title.text = "MISSION COMPLETE"
+	var total := int(_mission_summary.get("required_total", 0))
+	_add_label("%s\n%d/%d required objectives completed." % [
+		str(_mission_summary.get("mission_title", "Mission 00 — Establishing Contact")), total, total,
+	])
+	_add_label("You established a virtual link and reviewed the training spacecraft's simulated engineering data.")
+	_add_label("Training complete — more missions are planned.")
+	_add_action_button("Review Results", "review_results")
+	_add_action_button(tr("UI_BACK_TO_GAME"), "resume")
+	_add_action_button("Replay Training", "replay_training")
+
+
+func _add_help_category(title: String, body: String) -> void:
+	var category := PanelContainer.new()
+	category.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_content.add_child(category)
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 6)
+	category.add_child(column)
+	var toggle := Button.new()
+	toggle.text = title + "  +"
+	toggle.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	column.add_child(toggle)
+	var detail := Label.new()
+	detail.text = body
+	detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	detail.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	detail.visible = false
+	column.add_child(detail)
+	toggle.pressed.connect(func() -> void:
+		detail.visible = not detail.visible
+		toggle.text = title + ("  −" if detail.visible else "  +")
+	)
 
 
 func _add_action_button(text_value: String, action: String) -> Button:
@@ -334,8 +415,14 @@ func _on_menu_action(action: String) -> void:
 	match action:
 		"resume":
 			close_menu()
-		"menu", "controls", "settings", "mission", "help":
+		"menu", "controls", "settings", "mission", "help", "mission_complete":
 			open_view(action)
+		"tutorial", "review_results":
+			action_requested.emit(action)
+		"tutorial_lesson":
+			action_requested.emit("tutorial_lesson:%d" % _tutorial_lesson_index)
+		"replay_training":
+			request_reset_confirmation()
 		"confirm_reset":
 			_confirmation.visible = true
 			_cancel_reset_button.grab_focus()

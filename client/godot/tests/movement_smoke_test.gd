@@ -339,6 +339,16 @@ func _check_wall_collision(player: CharacterBody2D) -> void:
 func _check_station_interaction(player: CharacterBody2D, station: Node) -> void:
 	player.global_position = Vector2(300.0, 230.0)
 	player.velocity = Vector2.ZERO
+	var blocker := StaticBody2D.new()
+	blocker.collision_layer = 1
+	blocker.collision_mask = 0
+	player.get_parent().add_child(blocker)
+	_add_wall_shape(blocker, Vector2(280.0, 230.0), Vector2(8.0, 72.0))
+	for _frame in range(3):
+		await physics_frame
+	_expect(not player.is_station_in_range(station), "A wall did not block nearby station interaction")
+	blocker.queue_free()
+	await physics_frame
 	player.interaction_requested.connect(_on_interaction_requested)
 	for _frame in range(3):
 		await physics_frame
