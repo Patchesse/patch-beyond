@@ -1,4 +1,4 @@
-[gd_scene load_steps=10 format=3]
+[gd_scene load_steps=11 format=3]
 
 [ext_resource type="Script" path="res://scripts/mission_control.gd" id="1_main"]
 [ext_resource type="Script" path="res://scripts/room_art.gd" id="2_room_art"]
@@ -7,6 +7,7 @@
 [ext_resource type="PackedScene" path="res://scenes/ui/mission_hud.tscn" id="5_hud"]
 [ext_resource type="PackedScene" path="res://scenes/ui/command_terminal.tscn" id="6_terminal"]
 [ext_resource type="PackedScene" path="res://scenes/ui/telemetry_dashboard.tscn" id="7_telemetry"]
+[ext_resource type="Script" path="res://scripts/game_menu.gd" id="8_game_menu"]
 
 [sub_resource type="RectangleShape2D" id="Wall_horizontal"]
 size = Vector2(960, 32)
@@ -61,6 +62,16 @@ visible = false
 
 [node name="TelemetryDashboard" parent="UI" instance=ExtResource("7_telemetry")]
 visible = false
+
+[node name="GameMenu" type="Control" parent="UI"]
+visible = false
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("8_game_menu")
 
 [node name="AdvanceTimer" type="Timer" parent="."]
 wait_time = 0.1

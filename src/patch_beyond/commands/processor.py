@@ -82,12 +82,49 @@ class CommandProcessor:
             context.spacecraft.transition_to(target)
             return context.spacecraft.snapshot()
 
-        self.registry.register("get_state", _require_no_parameters, get_state)
         self.registry.register(
-            "request_telemetry", _require_no_parameters, request_telemetry
+            "get_state",
+            _require_no_parameters,
+            get_state,
+            description="Read the current generic simulated spacecraft state.",
+            syntax="get_state",
+            valid_example="get_state",
+            expected_response=(
+                "A spacecraft state snapshot at the current virtual time."
+            ),
         )
         self.registry.register(
-            "transition_state", validate_transition, transition_state
+            "request_telemetry",
+            _require_no_parameters,
+            request_telemetry,
+            description="Generate one simulated telemetry packet.",
+            syntax="request_telemetry",
+            valid_example="request_telemetry",
+            expected_response=(
+                "A simulated telemetry packet delivered after the modeled link delay."
+            ),
+        )
+        self.registry.register(
+            "transition_state",
+            validate_transition,
+            transition_state,
+            description="Request a validated generic spacecraft state transition.",
+            syntax="transition_state <target_state>",
+            required_parameters=(
+                {
+                    "name": "target_state",
+                    "type": "string",
+                    "allowed_values": [status.value for status in OperationalStatus],
+                    "description": (
+                        "Target state; the transition table is checked when processed."
+                    ),
+                },
+            ),
+            valid_example="transition_state degraded",
+            expected_response=(
+                "Accepted transition result or a validation rejection from the "
+                "simulation engine."
+            ),
         )
 
     def process(self, command: Command, simulated_time_s: float) -> CommandResult:

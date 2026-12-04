@@ -131,6 +131,8 @@ class SimulationApi:
             return self._telemetry_payload()
         if method == "GET" and path == "/api/v1/events":
             return self._events_payload()
+        if method == "GET" and path == "/api/v1/commands/catalog":
+            return self._command_catalog()
         if method != "POST":
             raise ApiError(
                 405, "method_not_allowed", "Only GET and POST are supported."
@@ -158,7 +160,9 @@ class SimulationApi:
             }
         if path == "/api/v1/simulation/time-scale":
             self._require_fields(body, {"factor"})
-            factor = self._number(body["factor"], "factor", minimum=0.01, maximum=1000)
+            factor = self._number(
+                body["factor"], "factor", minimum=0.01, maximum=10_000
+            )
             self._require_simulation().clock.set_acceleration_factor(factor)
             return self._state()
         if path == "/api/v1/commands":
@@ -328,6 +332,10 @@ class SimulationApi:
             if isinstance(packet, Mapping):
                 packets.append(dict(packet))
         return {"count": len(packets), "packets": packets}
+
+    def _command_catalog(self) -> dict[str, object]:
+        simulation = self._require_simulation()
+        return {"commands": list(simulation.processor.registry.command_catalog)}
 
     def _refresh_command_records(self) -> None:
         if self._link is None or self._engine is None:

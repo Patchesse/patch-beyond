@@ -1,16 +1,24 @@
 extends Node2D
 
+@onready var _input_manager: PatchBeyondInputManager = get_node("/root/InputManager") as PatchBeyondInputManager
+@onready var _api_client: PatchBeyondApiClient = get_node("/root/ApiClient") as PatchBeyondApiClient
 @onready var player: PatchessePlayer = $Player
 @onready var hud: MissionControlHud = $UI/MissionHUD
 @onready var terminal: VirtualCommandTerminal = $UI/CommandTerminal
 @onready var dashboard: SimulatedTelemetryDashboard = $UI/TelemetryDashboard
+@onready var game_menu: MissionGameMenu = $UI/GameMenu
 @onready var advance_timer: Timer = $AdvanceTimer
 @onready var refresh_timer: Timer = $RefreshTimer
 
 var _request_context: Dictionary = {}
+var _busy_requests: Dictionary = {}
 var _simulation_running := false
 var _advance_in_flight := false
 var _queued_real_seconds := 0.0
+var _telemetry_fetch_for_command := ""
+var _help_opened_by_shortcut := false
+var _pending_command_type := ""
+
 
 func _ready() -> void:
 	player.interaction_requested.connect(_on_station_interaction)
@@ -20,16 +28,43 @@ func _ready() -> void:
 	hud.resume_requested.connect(_resume_simulation)
 	hud.step_requested.connect(_step_next_event)
 	hud.speed_requested.connect(_change_time_scale)
+	hud.telemetry_requested.connect(_open_dashboard)
+	hud.terminal_requested.connect(_open_terminal)
+	hud.mission_requested.connect(_open_mission_info)
+	hud.menu_requested.connect(func() -> void: game_menu.open_view("menu"))
+	hud.help_requested.connect(func() -> void: game_menu.open_view("help"))
 	terminal.command_submitted.connect(_submit_command)
 	terminal.close_requested.connect(_close_station_panel)
 	dashboard.close_requested.connect(_close_station_panel)
-	ApiClient.request_completed.connect(_on_api_request_completed)
-	ApiClient.connection_status_changed.connect(hud.set_connection_status)
+	dashboard.telemetry_request_requested.connect(_request_telemetry_command)
+	game_menu.action_requested.connect(_on_menu_action)
+	game_menu.menu_visibility_changed.connect(_on_menu_visibility_changed)
+	_api_client.request_completed.connect(_on_api_request_completed)
+	_api_client.connection_status_changed.connect(_on_connection_status_changed)
 	advance_timer.timeout.connect(_on_advance_timer_timeout)
 	refresh_timer.timeout.connect(_on_refresh_timer_timeout)
-	hud.set_connection_status(ApiClient.connection_status)
-	if ApiClient.has_session():
+	hud.set_connection_status(_api_client.connection_status)
+	hud.set_session_available(_api_client.has_session() and _api_client.connection_status == "connected")
+	if _api_client.has_session():
 		_request_state("state")
+
+
+func _input(event: InputEvent) -> void:
+	if not event is InputEventKey or not event.pressed or event.echo:
+		return
+	if not _input_manager.event_is_action_pressed(event, "open_menu"):
+		return
+	if _input_manager.consume_escape_capture_suppression():
+		get_viewport().set_input_as_handled()
+		return
+	if terminal.visible or dashboard.visible:
+		_close_station_panel()
+	elif game_menu.is_menu_open():
+		game_menu.close_menu()
+	else:
+		game_menu.open_view("menu")
+	get_viewport().set_input_as_handled()
+
 
 func _process(delta: float) -> void:
 	if _simulation_running:
@@ -37,65 +72,177 @@ func _process(delta: float) -> void:
 	else:
 		_queued_real_seconds = 0.0
 
+
+func _unhandled_input(event: InputEvent) -> void:
+	if not event is InputEventKey or not event.pressed or event.echo:
+		return
+	if _input_manager.is_text_entry_focused():
+		return
+	if _input_manager.event_is_action_pressed(event, "open_help"):
+		if game_menu.is_menu_open() and game_menu.current_view == "help":
+			game_menu.close_menu()
+			hud.set_controls_guide_visible(true)
+			_help_opened_by_shortcut = false
+		else:
+			_help_opened_by_shortcut = true
+			hud.set_controls_guide_visible(false)
+			game_menu.open_view("help")
+		get_viewport().set_input_as_handled()
+		return
+	if terminal.visible or dashboard.visible or game_menu.is_menu_open():
+		return
+	if _input_manager.event_is_action_pressed(event, "open_mission"):
+		_open_mission_info()
+	elif _input_manager.event_is_action_pressed(event, "open_telemetry"):
+		_open_dashboard()
+	elif _input_manager.event_is_action_pressed(event, "open_terminal"):
+		_open_terminal()
+	elif _input_manager.event_is_action_pressed(event, "toggle_simulation_pause"):
+		_toggle_simulation_pause()
+	else:
+		return
+	get_viewport().set_input_as_handled()
+
+
 func _connect_to_api() -> void:
+	hud.set_connection_status("connecting")
 	hud.show_message(tr("UI_API_CONNECTING"))
-	_track(ApiClient.health_check(), "health")
+	_track(_api_client.health_check(), "health")
+
 
 func _pause_simulation() -> void:
-	if ApiClient.has_session():
-		_track(ApiClient.pause_simulation(), "pause")
+	if not _require_connected_session():
+		return
+	_track(_api_client.pause_simulation(), "pause")
+
 
 func _resume_simulation() -> void:
-	if ApiClient.has_session():
-		_track(ApiClient.resume_simulation(), "resume")
+	if not _require_connected_session():
+		return
+	_track(_api_client.resume_simulation(), "resume")
+
+
+func _toggle_simulation_pause() -> void:
+	if not _require_connected_session():
+		return
+	if _simulation_running:
+		_pause_simulation()
+	else:
+		_resume_simulation()
+
 
 func _step_next_event() -> void:
-	if ApiClient.has_session():
-		_track(ApiClient.advance_to_next_event(), "step")
+	if not _require_connected_session():
+		return
+	_track(_api_client.advance_to_next_event(), "step")
+
 
 func _change_time_scale(factor: float) -> void:
-	if ApiClient.has_session():
-		_track(ApiClient.set_time_scale(factor), "time_scale")
+	if not _require_connected_session():
+		return
+	_track(_api_client.set_time_scale(factor), "time_scale")
+
 
 func _submit_command(command_type: String, parameters: Dictionary) -> void:
-	if not ApiClient.has_session():
+	if not _require_connected_session():
 		terminal.show_feedback(tr("UI_CONNECT_REQUIRED"))
 		return
-	_track(ApiClient.submit_command(command_type, parameters), "command")
+	terminal.set_submission_pending(true)
+	_pending_command_type = command_type
+	_track(_api_client.submit_command(command_type, parameters), "command")
+
+
+func _request_telemetry_command() -> void:
+	if not _require_connected_session():
+		dashboard.set_status("lost")
+		return
+	dashboard.set_status("waiting")
+	_submit_command("request_telemetry", {})
+
 
 func _on_station_interaction(station: Node) -> void:
-	if not station is MissionStation:
+	if not station is MissionStation or not player.is_station_in_range(station):
 		return
 	var mission_station := station as MissionStation
-	hud.set_interaction_hint(tr(mission_station.title_key))
 	if mission_station.station_id == "terminal":
-		terminal.visible = true
-		dashboard.visible = false
-		player.set_controls_enabled(false)
-		terminal.focus_entry()
-		_request_state("state")
+		_open_terminal()
 	elif mission_station.station_id == "telemetry":
-		dashboard.visible = true
-		terminal.visible = false
-		player.set_controls_enabled(false)
-		if ApiClient.has_session():
-			_track(ApiClient.read_telemetry(), "telemetry")
+		_open_dashboard()
 	else:
 		hud.show_message(tr("UI_STATION_MISSING"))
 
+
 func _on_nearby_station_changed(station: Node2D) -> void:
-	if station == null:
+	if station == null or not station is MissionStation:
 		hud.set_interaction_hint()
-	elif station is MissionStation:
-		hud.set_interaction_hint(tr((station as MissionStation).title_key))
+		return
+	var prompt_key := "PROMPT_MISSION"
+	match (station as MissionStation).station_id:
+		"terminal":
+			prompt_key = "PROMPT_TERMINAL"
+		"telemetry":
+			prompt_key = "PROMPT_TELEMETRY"
+	hud.set_interaction_hint("[%s] %s" % [_input_manager.get_binding_text("interact"), tr(prompt_key)])
+
+
+func _open_terminal() -> void:
+	game_menu.close_menu()
+	dashboard.visible = false
+	terminal.visible = true
+	player.set_controls_enabled(false)
+	terminal.focus_entry()
+	if _api_client.has_session():
+		_track(_api_client.read_state(), "state")
+		_track(_api_client.read_command_catalog(), "command_catalog")
+	else:
+		terminal.show_feedback(tr("UI_CONNECT_REQUIRED"))
+
+
+func _open_dashboard() -> void:
+	game_menu.close_menu()
+	terminal.visible = false
+	dashboard.visible = true
+	player.set_controls_enabled(false)
+	dashboard.set_request_enabled(_api_client.has_session())
+	dashboard.set_status("waiting" if _api_client.has_session() else "lost")
+	if _api_client.has_session():
+		_track(_api_client.read_telemetry(), "telemetry")
+
+
+func _open_mission_info() -> void:
+	game_menu.open_view("mission")
+
 
 func _close_station_panel() -> void:
 	terminal.visible = false
 	dashboard.visible = false
-	player.set_controls_enabled(true)
+	player.set_controls_enabled(not game_menu.is_menu_open())
+	get_viewport().gui_release_focus()
+	hud.restore_focus()
+
+
+func _on_menu_visibility_changed(is_open: bool) -> void:
+	player.set_controls_enabled(not is_open and not terminal.visible and not dashboard.visible)
+	if not is_open and _help_opened_by_shortcut:
+		hud.set_controls_guide_visible(true)
+		_help_opened_by_shortcut = false
+
+
+func _on_menu_action(action: String) -> void:
+	match action:
+		"terminal":
+			_open_terminal()
+		"telemetry":
+			_open_dashboard()
+		"reset_simulation":
+			if _require_connected_session():
+				_track(_api_client.reset_simulation(), "reset")
+		"quit":
+			get_tree().quit()
+
 
 func _on_advance_timer_timeout() -> void:
-	if not ApiClient.has_session() or not _simulation_running:
+	if not _api_client.has_session() or not _simulation_running:
 		_queued_real_seconds = 0.0
 		return
 	if _advance_in_flight:
@@ -103,21 +250,29 @@ func _on_advance_timer_timeout() -> void:
 	if _queued_real_seconds >= advance_timer.wait_time:
 		_send_advance(_queued_real_seconds)
 
+
 func _send_advance(real_seconds: float) -> void:
 	_queued_real_seconds = 0.0
 	_advance_in_flight = true
-	_track(ApiClient.advance_simulation(real_seconds), "advance")
+	_track(_api_client.advance_simulation(real_seconds), "advance")
+
 
 func _on_refresh_timer_timeout() -> void:
-	if ApiClient.has_session():
+	if _api_client.has_session() and _api_client.connection_status == "connected":
 		_request_state("state")
 
+
 func _request_state(context: String) -> void:
-	if ApiClient.has_session():
-		_track(ApiClient.read_state(), context)
+	if _api_client.has_session():
+		_track(_api_client.read_state(), context)
+
 
 func _track(request_id: int, context: String) -> void:
 	_request_context[request_id] = context
+	if context in ["health", "reset", "pause", "resume", "step", "time_scale", "advance"]:
+		_busy_requests[request_id] = true
+		hud.set_operation_pending(true)
+
 
 func _on_api_request_completed(
 	request_id: int,
@@ -128,51 +283,113 @@ func _on_api_request_completed(
 ) -> void:
 	var context := str(_request_context.get(request_id, ""))
 	_request_context.erase(request_id)
+	if _busy_requests.has(request_id):
+		_busy_requests.erase(request_id)
+		hud.set_operation_pending(not _busy_requests.is_empty())
 	if context == "advance":
 		_advance_in_flight = false
+	if context == "command":
+		terminal.set_submission_pending(false)
 	if not succeeded:
-		hud.show_message(error_message)
+		_simulation_running = false
+		_queued_real_seconds = 0.0
+		hud.show_error(error_message)
+		if context == "health":
+			hud.set_connection_status(_api_client.connection_status)
 		if context == "command":
 			terminal.show_feedback(error_message)
+			if _pending_command_type == "request_telemetry":
+				dashboard.set_status("lost" if _api_client.connection_status == "disconnected" else "invalid")
+			_pending_command_type = ""
+		if context == "telemetry":
+			dashboard.set_status("lost" if _api_client.connection_status == "disconnected" else "invalid")
 		if context == "advance":
 			_queued_real_seconds = 0.0
-			_request_state("state")
 		return
 
 	match context:
 		"health":
-			_track(ApiClient.reset_simulation(), "reset")
+			var session_initialized := bool(payload.get("session_initialized", false))
+			if _api_client.has_session():
+				if session_initialized:
+					_request_state("state")
+				else:
+					hud.show_error(tr("UI_API_NO_SESSION"))
+			elif session_initialized:
+				hud.show_error(tr("UI_API_ACTIVE_SESSION"))
+			else:
+				_track(_api_client.reset_simulation(), "reset")
 		"reset":
-			var state: Dictionary = payload.get("state", {})
 			terminal.begin_session()
 			dashboard.clear_telemetry()
-			_apply_state(state)
+			hud.set_session_available(_api_client.has_session() and _api_client.connection_status == "connected")
+			game_menu.set_session_available(_api_client.has_session() and _api_client.connection_status == "connected")
+			hud.set_current_command({})
 			hud.show_message(tr("UI_CONNECTED_SESSION"))
+			var state: Dictionary = payload.get("state", {})
+			_apply_state(state)
+			_track(_api_client.read_command_catalog(), "command_catalog")
 		"state", "pause", "resume", "time_scale":
 			_apply_state(payload)
-		"step":
+		"step", "advance":
 			var state: Dictionary = payload.get("state", {})
 			_apply_state(state)
-			if payload.get("event") == null:
+			if context == "step" and payload.get("event") == null:
 				hud.show_message(tr("UI_NO_PENDING_EVENTS"))
-		"advance":
-			var state: Dictionary = payload.get("state", {})
-			_apply_state(state)
-			if _queued_real_seconds > 0.0:
+			if context == "advance" and _queued_real_seconds > 0.0 and _simulation_running:
 				_send_advance(_queued_real_seconds)
 		"command":
 			var command: Dictionary = payload.get("command", {})
 			terminal.update_commands([command])
-			_request_state("state")
+			hud.set_current_command(command)
+			_pending_command_type = ""
+		"command_catalog":
+			var commands: Array = payload.get("commands", [])
+			terminal.set_command_catalog(commands)
 		"telemetry":
-			dashboard.update_telemetry(payload)
+			if not dashboard.update_telemetry(payload):
+				hud.show_error(tr("UI_TELEMETRY_INVALID"))
+
 
 func _apply_state(state: Dictionary) -> void:
 	if state.is_empty():
 		return
-	var simulation: Dictionary = state.get("simulation", {})
-	_simulation_running = str(simulation.get("status", "paused")) == "running"
+	_simulation_running = str(state.get("simulation", {}).get("status", "paused")) == "running"
 	if not _simulation_running:
 		_queued_real_seconds = 0.0
+	hud.set_session_available(_api_client.has_session() and _api_client.connection_status == "connected")
 	hud.update_state(state)
 	terminal.update_commands(state.get("commands", []))
+	game_menu.set_mission_state(state)
+	var simulation: Dictionary = state.get("simulation", {})
+	dashboard.set_simulation_time(float(simulation.get("current_time_s", 0.0)))
+	var commands: Array = state.get("commands", [])
+	if not commands.is_empty() and commands.back() is Dictionary:
+		var command: Dictionary = commands.back()
+		hud.set_current_command(command)
+		var command_id := str(command.get("command_id", ""))
+		if (
+			str(command.get("command_type", "")) == "request_telemetry"
+			and str(command.get("status", "")) == "completed"
+			and command_id != _telemetry_fetch_for_command
+		):
+			_telemetry_fetch_for_command = command_id
+			if dashboard.visible:
+				dashboard.set_status("waiting")
+			_track(_api_client.read_telemetry(), "telemetry")
+
+
+func _require_connected_session() -> bool:
+	if _api_client.has_session() and _api_client.connection_status == "connected":
+		return true
+	hud.show_message(tr("UI_CONNECT_REQUIRED"))
+	return false
+
+
+func _on_connection_status_changed(status: String) -> void:
+	hud.set_connection_status(status)
+	hud.set_session_available(_api_client.has_session() and status == "connected")
+	game_menu.set_session_available(_api_client.has_session() and status == "connected")
+	dashboard.set_request_enabled(_api_client.has_session() and status == "connected")
+	if status == "disconnected" and dashboard.visible and not _request_context.is_empty():
+		dashboard.set_status("lost")

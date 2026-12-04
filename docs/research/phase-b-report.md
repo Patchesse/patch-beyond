@@ -186,3 +186,31 @@ campo y reglas para datos desconocidos. Investigar el evento FDS de 2023–2024
 con fuentes verificadas y separar hechos documentados de valores calculados,
 estimados o simulados. Aprobar el diseño final de Patchesse y revisar riesgos,
 trazabilidad, persistencia y tiempo antes de ampliar el entorno.
+
+## Addendum — 4 de diciembre de 2026: estabilización Godot
+
+La información anterior describe el estado al cerrar la integración inicial.
+Este addendum la reemplaza para la disponibilidad y verificación actual de
+Godot. Se encontró Godot 4.7.2 en `C:\Tools\Godot\` y se añadieron el
+controlador/gestor de entradas, pantallas de menú y controles, HUD reorganizado,
+terminal basada en catálogo Python, matriz funcional y pruebas live-scene.
+
+Verificaciones actuales:
+
+- Python: 85 pruebas aprobadas; Ruff format/lint, mypy, `pip check` y CLI
+  pasan. El demo mantiene ida de 1.0 s y round trip de 2.25 s.
+- Godot: importación y arranque de escena headless completados; las pruebas
+  `movement_smoke_test.gd` y `phase_b_functional_test.gd` pasan contra procesos
+  Python nuevos en loopback.
+- Ventana gráfica: HUD, estado live, menú y misión observados en 960×640.
+  Movimiento continuo con hardware, resoluciones adicionales, errores de API y
+  accesibilidad permanecen en la lista manual.
+- ERS-001 v0.6 continúa ausente; no se reclama conformidad con criterios no
+  disponibles. No se modificó el motor científico Phase A.
+
+El informe actualizado, las causas raíz y los resultados detallados están en
+[`phase-b-stabilization-report.md`](phase-b-stabilization-report.md). La
+matriz de cada control está en
+[`../verification/ui-functional-matrix.md`](../verification/ui-functional-matrix.md)
+y la lista visual/manual en
+[`../verification/manual-gameplay-checklist.md`](../verification/manual-gameplay-checklist.md).

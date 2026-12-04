@@ -3,10 +3,13 @@ extends SceneTree
 const PLAYER_SCENE: PackedScene = preload("res://scenes/player/player.tscn")
 const STATION_SCENE: PackedScene = preload("res://scenes/stations/mission_station.tscn")
 const TERMINAL_SCENE: PackedScene = preload("res://scenes/ui/command_terminal.tscn")
-const MOVE_FRAMES := 8
+const API_CLIENT_SCRIPT: Script = preload("res://scripts/api_client.gd")
+const INPUT_MANAGER_SCRIPT: Script = preload("res://scripts/input_manager.gd")
+const MOVE_FRAMES := 12
 
 var _failed := false
 var _interaction_station: Node
+var _input_manager: PatchBeyondInputManager
 
 
 func _initialize() -> void:
@@ -14,6 +17,11 @@ func _initialize() -> void:
 
 
 func _run() -> void:
+	_input_manager = root.get_node_or_null("InputManager") as PatchBeyondInputManager
+	if _input_manager == null:
+		_input_manager = INPUT_MANAGER_SCRIPT.new() as PatchBeyondInputManager
+		_input_manager.name = "InputManager"
+		root.add_child(_input_manager)
 	var world := Node2D.new()
 	root.add_child(world)
 	_add_test_walls(world)
@@ -21,6 +29,9 @@ func _run() -> void:
 	var player := PLAYER_SCENE.instantiate() as CharacterBody2D
 	player.position = Vector2(480.0, 420.0)
 	world.add_child(player)
+	var api_client := API_CLIENT_SCRIPT.new() as Node
+	api_client.name = "ApiClient"
+	root.add_child(api_client)
 
 	var terminal_station := STATION_SCENE.instantiate()
 	terminal_station.set("station_id", "terminal")
@@ -30,6 +41,7 @@ func _run() -> void:
 	await process_frame
 	await physics_frame
 	_check_input_map()
+	await _check_python_clock_independence(api_client, player)
 
 	var cardinal_distance := await _check_key_moves(
 		player, KEY_D, Vector2.RIGHT, "D"
@@ -42,6 +54,9 @@ func _run() -> void:
 	await _check_key_moves(player, KEY_UP, Vector2.UP, "Up")
 	await _check_key_moves(player, KEY_DOWN, Vector2.DOWN, "Down")
 	await _check_diagonal(player, cardinal_distance)
+	await _check_speed_modes(player)
+	await _check_visual_jump(player)
+	await _check_text_entry_focus(player)
 	await _check_wall_collision(player)
 	await _check_station_interaction(player, terminal_station)
 	await _check_interface_recovery(world, player)
@@ -49,12 +64,16 @@ func _run() -> void:
 	if _failed:
 		quit(1)
 	else:
-		print("PASS: WASD, arrows, normalized diagonal, walls, interaction, and UI recovery")
+		print("PASS: input, movement, animation, walls, interaction, UI recovery, paused clock, Python API")
 		quit(0)
 
 
 func _check_input_map() -> void:
-	for action in ["move_up", "move_down", "move_left", "move_right", "interact"]:
+	for action in [
+		"move_up", "move_down", "move_left", "move_right", "sprint", "crouch",
+		"jump", "interact", "open_menu", "open_help", "open_mission",
+		"open_telemetry", "open_terminal", "toggle_simulation_pause",
+	]:
 		_expect(InputMap.has_action(action), "InputMap is missing action %s" % action)
 	_expect_physical_key("move_up", KEY_W)
 	_expect_physical_key("move_down", KEY_S)
@@ -65,6 +84,81 @@ func _check_input_map() -> void:
 	_expect_physical_key("move_left", KEY_LEFT)
 	_expect_physical_key("move_right", KEY_RIGHT)
 	_expect_physical_key("interact", KEY_E)
+	_expect_physical_key("sprint", KEY_SHIFT)
+	_expect_physical_key("crouch", KEY_CTRL)
+	_expect_physical_key("jump", KEY_SPACE)
+	_expect_physical_key("open_menu", KEY_ESCAPE)
+	_expect_physical_key("open_help", KEY_F1)
+	_expect_physical_key("open_mission", KEY_F2)
+	_expect_physical_key("open_telemetry", KEY_F3)
+	_expect_physical_key("open_terminal", KEY_F4)
+	_expect_physical_key("toggle_simulation_pause", KEY_P)
+
+
+func _check_python_clock_independence(api_client: Node, player: CharacterBody2D) -> void:
+	var health := await _send_api_request(api_client, "health_check")
+	_expect(bool(health.get("succeeded", false)), "Godot ApiClient could not reach Python /health")
+	if not bool(health.get("succeeded", false)):
+		return
+	var reset := await _send_api_request(api_client, "reset_simulation")
+	_expect(bool(reset.get("succeeded", false)), "Godot ApiClient could not reset the Python simulation")
+	if not bool(reset.get("succeeded", false)):
+		return
+	var reset_payload: Dictionary = reset["payload"]
+	var initial_state: Dictionary = reset_payload.get("state", {})
+	var reset_simulation: Dictionary = initial_state.get("simulation", {})
+	_expect(
+		str(reset_simulation.get("status", "")) == "paused",
+		"Python session should start paused"
+	)
+	_expect(not paused, "The Python clock pause must not pause the SceneTree")
+	await _check_movement_while_clock_paused(player, "initially paused")
+
+	var resume := await _send_api_request(api_client, "resume_simulation")
+	_expect(bool(resume.get("succeeded", false)), "Godot ApiClient could not resume Python time")
+	if not bool(resume.get("succeeded", false)):
+		return
+	var running_state: Dictionary = resume["payload"].get("simulation", {})
+	_expect(str(running_state.get("status", "")) == "running", "Python clock did not resume")
+
+	var pause := await _send_api_request(api_client, "pause_simulation")
+	_expect(bool(pause.get("succeeded", false)), "Godot ApiClient could not pause Python time")
+	if not bool(pause.get("succeeded", false)):
+		return
+	var paused_state: Dictionary = pause["payload"].get("simulation", {})
+	_expect(str(paused_state.get("status", "")) == "paused", "Python clock did not pause")
+	await _check_movement_while_clock_paused(player, "paused after resume")
+
+
+func _check_movement_while_clock_paused(player: CharacterBody2D, label: String) -> void:
+	player.global_position = Vector2(480.0, 420.0)
+	player.velocity = Vector2.ZERO
+	await physics_frame
+	var start := player.global_position
+	_send_physical_key(KEY_D, true)
+	for _frame in range(MOVE_FRAMES):
+		await physics_frame
+	_send_physical_key(KEY_D, false)
+	await physics_frame
+	_expect(
+		player.global_position.x > start.x,
+		"Patchesse did not move while the scientific clock was %s" % label
+	)
+
+
+func _send_api_request(api_client: Node, method_name: String) -> Dictionary:
+	var request_id := int(api_client.call(method_name))
+	while true:
+		var response: Array = await api_client.request_completed
+		if int(response[0]) != request_id:
+			continue
+		return {
+			"succeeded": bool(response[1]),
+			"response_code": int(response[2]),
+			"payload": response[3] as Dictionary,
+			"error_message": str(response[4]),
+		}
+	return {}
 
 
 func _check_key_moves(
@@ -74,14 +168,26 @@ func _check_key_moves(
 	label: String
 ) -> float:
 	player.velocity = Vector2.ZERO
+	var placeholder := player.get_node("PatchessePlaceholder")
 	var start := player.global_position
 	_send_physical_key(key, true)
 	await physics_frame
+	var first_walk_frame := int(placeholder.get("_frame"))
 	for _frame in range(MOVE_FRAMES):
 		await physics_frame
+	var walk_state := str(placeholder.get("motion_state"))
+	var advanced_walk_frame := int(placeholder.get("_frame"))
 	_send_physical_key(key, false)
 	await physics_frame
 	var movement := player.global_position - start
+	_expect(
+		walk_state.begins_with("walk_"),
+		"%s did not enter a walking animation state" % label
+	)
+	_expect(
+		advanced_walk_frame != first_walk_frame,
+		"%s walking animation did not advance frames" % label
+	)
 	_expect(
 		movement.dot(direction) > 5.0,
 		"%s did not change Patchesse's position in direction %s (delta %s)" % [
@@ -120,6 +226,94 @@ func _check_diagonal(player: CharacterBody2D, cardinal_distance: float) -> void:
 	)
 
 
+func _check_speed_modes(player: CharacterBody2D) -> void:
+	var walk_distance := await _measure_mode_distance(player, [KEY_D], "walk")
+	var sprint_distance := await _measure_mode_distance(
+		player, [KEY_D, KEY_SHIFT], "sprint"
+	)
+	var crouch_distance := await _measure_mode_distance(
+		player, [KEY_D, KEY_CTRL], "crouch"
+	)
+	var crouch_sprint_distance := await _measure_mode_distance(
+		player, [KEY_D, KEY_CTRL, KEY_SHIFT], "crouch over sprint"
+	)
+	_expect(sprint_distance > walk_distance * 1.35, "Sprint did not increase movement speed")
+	_expect(crouch_distance < walk_distance * 0.75, "Crouch did not reduce movement speed")
+	_expect(
+		absf(crouch_sprint_distance - crouch_distance) < walk_distance * 0.2,
+		"Crouch must take priority over sprint"
+	)
+
+
+func _measure_mode_distance(player: CharacterBody2D, keys: Array[Key], label: String) -> float:
+	player.global_position = Vector2(480.0, 420.0)
+	player.velocity = Vector2.ZERO
+	await physics_frame
+	var start := player.global_position
+	for key in keys:
+		_send_physical_key(key, true)
+	for _frame in range(MOVE_FRAMES):
+		await physics_frame
+	for key in keys:
+		_send_physical_key(key, false)
+	await physics_frame
+	var distance := player.global_position.distance_to(start)
+	_expect(distance > 1.0, "%s input did not move Patchesse" % label)
+	return distance
+
+
+func _check_visual_jump(player: CharacterBody2D) -> void:
+	player.global_position = Vector2(480.0, 420.0)
+	player.velocity = Vector2.ZERO
+	await physics_frame
+	var placeholder := player.get_node("PatchessePlaceholder")
+	_send_physical_key(KEY_SPACE, true)
+	await physics_frame
+	await physics_frame
+	var jump_state := str(placeholder.get("motion_state"))
+	var jump_height := float(placeholder.get("_jump_height"))
+	_expect(jump_state.begins_with("jump_"), "Space did not enter the visual jump state")
+	_expect(jump_height > 0.0, "The visual jump did not rise above the floor")
+	_send_physical_key(KEY_SPACE, false)
+	for _frame in range(30):
+		await physics_frame
+	_expect(
+		float(placeholder.get("_jump_height")) <= 0.0,
+		"The visual jump did not return to floor level"
+	)
+
+
+func _check_text_entry_focus(player: CharacterBody2D) -> void:
+	var layer := CanvasLayer.new()
+	root.add_child(layer)
+	var entry := LineEdit.new()
+	entry.position = Vector2(20.0, 20.0)
+	entry.size = Vector2(300.0, 36.0)
+	layer.add_child(entry)
+	entry.grab_focus()
+	await process_frame
+	_expect(_input_manager.is_text_entry_focused(), "Text entry did not retain keyboard focus")
+	player.global_position = Vector2(480.0, 420.0)
+	player.velocity = Vector2.ZERO
+	await physics_frame
+	var start := player.global_position
+	_send_physical_key(KEY_D, true)
+	_send_physical_key(KEY_SPACE, true)
+	_send_physical_key(KEY_P, true)
+	for _frame in range(MOVE_FRAMES):
+		await physics_frame
+	_send_physical_key(KEY_D, false)
+	_send_physical_key(KEY_SPACE, false)
+	_send_physical_key(KEY_P, false)
+	await physics_frame
+	_expect(
+		player.global_position.is_equal_approx(start),
+		"Gameplay movement or jump input escaped a focused text field"
+	)
+	root.gui_release_focus()
+	layer.queue_free()
+
+
 func _check_wall_collision(player: CharacterBody2D) -> void:
 	player.global_position = Vector2(900.0, 320.0)
 	player.velocity = Vector2.ZERO
@@ -149,6 +343,7 @@ func _check_station_interaction(player: CharacterBody2D, station: Node) -> void:
 	for _frame in range(3):
 		await physics_frame
 	var event := InputEventKey.new()
+	event.device = InputEvent.DEVICE_ID_KEYBOARD
 	event.physical_keycode = KEY_E
 	event.keycode = KEY_E
 	event.pressed = true
@@ -201,6 +396,7 @@ func _on_interaction_requested(station: Node) -> void:
 
 func _send_physical_key(key: Key, pressed: bool) -> void:
 	var event := InputEventKey.new()
+	event.device = InputEvent.DEVICE_ID_KEYBOARD
 	event.physical_keycode = key
 	event.keycode = key
 	event.pressed = pressed

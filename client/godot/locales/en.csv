@@ -3,14 +3,18 @@ UI_TITLE,PATCH Beyond — Mission Control
 UI_API_DISCONNECTED,API disconnected
 UI_API_CONNECTED,API connected
 UI_API_CONNECTING,Connecting…
-UI_CONNECT,Connect / Reset
+UI_CONNECT,Connect to API
+UI_CONNECT_TOOLTIP,Connect to the local Python simulation service.
 UI_TIME,Simulation time
 UI_STATUS,Status
 UI_SCALE,Time scale
 UI_PENDING,Pending events
+UI_OPERATION_PENDING,Waiting for the current API operation to finish.
 UI_NEXT_EVENT,Next event
 UI_PAUSE,Pause
 UI_RESUME,Resume
+UI_PAUSE_DISABLED,Scientific time is already paused.
+UI_RESUME_DISABLED,Scientific time is already running.
 UI_STEP,Next event
 UI_TERMINAL,Command terminal
 UI_TELEMETRY,Telemetry
@@ -23,7 +27,7 @@ UI_TERMINAL_HELP,Commands: get_state | request_telemetry | transition_state safe
 UI_TERMINAL_NO_ARGUMENTS,This command takes no arguments.
 UI_TERMINAL_USAGE,Usage: transition_state <nominal|degraded|safe_mode|failed>
 UI_TERMINAL_UNKNOWN,Unknown command.
-UI_TELEMETRY_EMPTY,No telemetry received yet. Submit request_telemetry from the terminal.
+UI_TELEMETRY_EMPTY,No telemetry available.
 UI_TELEMETRY_WARNING,All values below are simulated model output, not Voyager measurements.
 UI_STATION_TERMINAL,Virtual command station
 UI_STATION_TELEMETRY,Telemetry station
@@ -32,3 +36,103 @@ UI_CONNECTED_SESSION,Session ready
 UI_STATION_MISSING,No interface is configured for this station.
 UI_NO_PENDING_EVENTS,There are no pending events to step.
 UI_CONNECT_REQUIRED,Connect to the local simulation service first.
+UI_API_STATUS,Connection
+UI_PAUSED,Paused
+UI_RUNNING,Running
+UI_UNKNOWN,Unknown
+UI_ERROR,Error:
+UI_COMMAND_NONE,Current command: none
+UI_CUSTOM_SCALE_TOOLTIP,Custom scientific time scale from 0.01x to 10000x.
+UI_APPLY_SCALE,Apply scale
+UI_RESET_CONFIRM_TEXT,Reset the Python simulation and clear its current virtual session? This cannot be undone.
+UI_API_ACTIVE_SESSION,The service already has a session. The client cannot silently replace or reattach to its in-memory token.
+UI_API_NO_SESSION,No simulation session is active.
+UI_TELEMETRY_WAITING,Waiting for a telemetry command response.
+UI_TELEMETRY_LOST,Telemetry unavailable because the API connection was lost.
+UI_TELEMETRY_STALE,Telemetry is older than the current simulated time.
+UI_TELEMETRY_INVALID,The API returned an invalid telemetry payload.
+UI_TELEMETRY_REQUEST,Request telemetry through the virtual command link.
+UI_TELEMETRY_MODEL,Model version
+UI_TELEMETRY_SOURCE,Source
+UI_TELEMETRY_TIMESTAMP,Virtual timestamp
+UI_TELEMETRY_PROVENANCE,Provenance
+MENU_TITLE,Game menu
+MENU_CONTROLS,Controls
+MENU_SETTINGS,Settings
+MENU_MISSION_INFO,Mission information
+MENU_HELP,Help
+MENU_TERMINAL,Open command terminal
+MENU_TELEMETRY,Open telemetry dashboard
+MENU_RESET,Reset simulation…
+MENU_QUIT,Quit
+MENU_BACK,Back to menu
+HELP_TITLE,Help and controls
+HELP_CONTROLS_TITLE,Configured controls
+HELP_MOVEMENT,Move in four directions or diagonally. Diagonal movement is normalized.
+HELP_INTERACTION,Use the interaction key only while a station prompt is visible. Station panels also have documented global shortcuts.
+HELP_PANELS,F1 opens help. F2 opens mission information. F3 opens telemetry. F4 opens the virtual command terminal. Escape closes the active panel or opens the game menu.
+HELP_MOUSE,Mouse: click buttons and selectors. Scroll the telemetry panel to review measurements. Text fields accept keyboard input.
+HELP_SCIENCE,The P key pauses or resumes only Python scientific time. The game menu and character controls do not change that clock.
+HELP_MOVE_SHORT,Move
+HELP_RUN_SHORT,Run
+HELP_CROUCH_SHORT,Crouch
+HELP_JUMP_SHORT,Jump
+HELP_INTERACT_SHORT,Interact
+HELP_PAUSE_SHORT,Pause science
+HELP_SHORT,Help
+HELP_MENU_SHORT,Menu
+CONTROLS_TITLE,Reassign controls
+CONTROLS_INSTRUCTIONS,Select a binding and press the new key. Each action must have a unique keyboard key. Escape cancels a capture.
+CONTROLS_RESTORE,Restore defaults
+CONTROLS_RESTORED,Default keyboard assignments restored.
+CONTROLS_PRESS_KEY,Press a key to assign it.
+CONTROLS_CAPTURE_RESULT,Binding update
+CONTROL_MOVE_UP,Move up
+CONTROL_MOVE_DOWN,Move down
+CONTROL_MOVE_LEFT,Move left
+CONTROL_MOVE_RIGHT,Move right
+CONTROL_SPRINT,Sprint
+CONTROL_CROUCH,Crouch
+CONTROL_JUMP,Jump
+CONTROL_INTERACT,Interact
+CONTROL_OPEN_MENU,Open menu
+CONTROL_OPEN_HELP,Open help
+CONTROL_OPEN_MISSION,Open mission information
+CONTROL_OPEN_TELEMETRY,Open telemetry
+CONTROL_OPEN_TERMINAL,Open command terminal
+CONTROL_TOGGLE_SIMULATION_PAUSE,Pause or resume scientific time
+SETTINGS_TITLE,Display settings
+SETTINGS_RESOLUTION,Window resolution
+SETTINGS_WINDOW_MODE,Window mode
+SETTINGS_WINDOWED,Windowed
+SETTINGS_FULLSCREEN,Fullscreen
+SETTINGS_UI_SCALE,Interface scale
+MISSION_INFO_TITLE,Mission information
+MISSION_INFO_DESCRIPTION,This fictional training environment uses the local generic simulation engine. It is not a reconstruction of an operational spacecraft or control room.
+PROMPT_TERMINAL,Open command terminal
+PROMPT_TELEMETRY,Inspect telemetry
+PROMPT_MISSION,View mission status
+UI_TELEMETRY_RECEIVED,Simulated telemetry received.
+UI_TELEMETRY_MEASUREMENT,Measurement
+UI_TERMINAL_NOTICE,Commands are virtual. No shell or Python code is executed.
+UI_TERMINAL_CATALOG_WAITING,Connect to the local simulation service to load the supported command catalog.
+UI_TERMINAL_MATCHES,Matching commands
+UI_TERMINAL_ALLOWED_VALUES,Allowed values
+UI_COMMAND_SUBMITTING,Submitting command to the Python simulation service…
+UI_COMMAND_ID,Command ID
+UI_COMMAND_SUBMISSION_TIME,Submitted at virtual time
+UI_COMMAND_ARRIVAL_TIME,Estimated outbound arrival
+UI_COMMAND_STATUS,Status
+UI_COMMAND_PROCESSING,Processing
+UI_COMMAND_RESPONSE_TIME,Response received at virtual time
+UI_COMMAND_RESPONSE,Response
+UI_COMMAND_ERROR_DETAILS,Error details
+UI_COMMAND_REQUIRED,Required parameters
+UI_COMMAND_OPTIONAL,Optional parameters
+UI_COMMAND_EXAMPLE,Valid example
+UI_COMMAND_EXPECTED,Expected response
+UI_COMMAND_NONE_REQUIRED,None
+CONTROLS_CAPTURE_PROMPT,Press a key to assign it.
+CONTROLS_CAPTURE_CANCELLED,Key assignment cancelled.
+CONTROLS_CAPTURE_CONFLICT,That key is already assigned to another action.
+CONTROLS_CAPTURE_SAVED,Key assignment saved.

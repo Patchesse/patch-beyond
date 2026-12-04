@@ -80,9 +80,10 @@ FastAPI was evaluated and not adopted; the decision is recorded in
 ## Godot client
 
 The Godot project selects the Compatibility renderer and loads the
-`client/godot/` project. No Godot executable was detected in this development
-environment, so its exact version, headless import, and graphical behavior
-remain unverified.
+`client/godot/` project. Godot 4.7.2 is installed at
+`C:\Tools\Godot\Godot_v4.7.2-stable_win64.exe`. Phase B has headless movement
+and UI/API integration tests; see the stabilization report and manual
+checklist to distinguish automated evidence from visual review.
 
 From Git Bash, after installing the Python project and making Godot available
 on `PATH`:
@@ -96,6 +97,25 @@ or is not on `PATH`. Set `PATCH_BEYOND_API_PORT` to use another port. The
 script starts Python, opens the Godot project, and stops Python when Godot
 exits.
 
+On Windows, start the API in one PowerShell terminal at the repository root:
+
+```powershell
+python -m patch_beyond.api --port 8765
+```
+
+In a second PowerShell terminal, also at the repository root:
+
+```powershell
+& "C:\Tools\Godot\Godot_v4.7.2-stable_win64.exe" --path ".\client\godot"
+```
+
+The relative project path works from the repository root. From another
+directory, use the absolute path:
+
+```powershell
+& "C:\Tools\Godot\Godot_v4.7.2-stable_win64.exe" --path "C:\Users\patch\Documents\patch-beyond\client\godot"
+```
+
 To start the processes separately:
 
 ```bash
@@ -107,8 +127,10 @@ godot --path client/godot
 ```
 
 See [`docs/architecture/godot-architecture.md`](docs/architecture/godot-architecture.md)
-for the scene responsibilities and manual verification steps in
-[`docs/research/phase-b-report.md`](docs/research/phase-b-report.md).
+for scene responsibilities, [`docs/gameplay/controls.md`](docs/gameplay/controls.md)
+for the keyboard map, and [`docs/verification/manual-gameplay-checklist.md`](docs/verification/manual-gameplay-checklist.md)
+for remaining visual/manual checks. Current findings and executed results are
+in [`docs/research/phase-b-stabilization-report.md`](docs/research/phase-b-stabilization-report.md).
 
 ## Development and verification
 
@@ -125,16 +147,39 @@ python -m pytest -v
 python -m patch_beyond
 ```
 
-Godot checks, when the engine is installed, can be run headlessly:
+Godot engine checks can be run headlessly:
 
 ```bash
 godot --headless --path client/godot --editor --quit
 godot --headless --path client/godot --quit-after 5
 ```
 
-The reports distinguish source and API tests from Godot engine or visual
-verification. See [`docs/verification/VVP.md`](docs/verification/VVP.md) and
-[`docs/verification/RTM.md`](docs/verification/RTM.md).
+The project includes two live-scene GDScript regressions. Start a **fresh**
+Python API process for each test because the service keeps one in-memory
+session and a new Godot client cannot reattach to an existing token:
+
+```powershell
+$env:PATCH_BEYOND_API_PORT = "18789"
+python -m patch_beyond.api --port 18789
+```
+
+In another terminal at the repository root, run:
+
+```powershell
+$env:PATCH_BEYOND_API_PORT = "18789"
+& "C:\Tools\Godot\Godot_v4.7.2-stable_win64_console.exe" --headless --path ".\client\godot" --script "res://tests/movement_smoke_test.gd"
+```
+
+Restart the API on a clean port/session before running:
+
+```powershell
+& "C:\Tools\Godot\Godot_v4.7.2-stable_win64_console.exe" --headless --path ".\client\godot" --script "res://tests/phase_b_functional_test.gd"
+```
+
+The reports distinguish Python/API tests, Godot headless tests, and remaining
+visual/manual checks. See [`docs/verification/VVP.md`](docs/verification/VVP.md),
+[`docs/verification/RTM.md`](docs/verification/RTM.md), and
+[`docs/verification/ui-functional-matrix.md`](docs/verification/ui-functional-matrix.md).
 
 ## Requirements and limitations
 

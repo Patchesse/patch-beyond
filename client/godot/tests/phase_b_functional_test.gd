@@ -1,0 +1,494 @@
+extends SceneTree
+
+const MAIN_SCENE: PackedScene = preload("res://scenes/world/mission_control.tscn")
+const MENU_SCRIPT: Script = preload("res://scripts/game_menu.gd")
+const INPUT_MANAGER_SCRIPT: Script = preload("res://scripts/input_manager.gd")
+const API_CLIENT_SCRIPT: Script = preload("res://scripts/api_client.gd")
+
+var _failed := false
+var _observed_menu_actions: Array[String] = []
+var _input_manager: PatchBeyondInputManager
+var _api_client: PatchBeyondApiClient
+
+
+func _initialize() -> void:
+	call_deferred("_run")
+
+
+func _run() -> void:
+	_input_manager = root.get_node_or_null("InputManager") as PatchBeyondInputManager
+	if _input_manager == null:
+		_input_manager = INPUT_MANAGER_SCRIPT.new() as PatchBeyondInputManager
+		_input_manager.name = "InputManager"
+		root.add_child(_input_manager)
+	_api_client = root.get_node_or_null("ApiClient") as PatchBeyondApiClient
+	if _api_client == null:
+		_api_client = API_CLIENT_SCRIPT.new() as PatchBeyondApiClient
+		_api_client.name = "ApiClient"
+		root.add_child(_api_client)
+	var mission := MAIN_SCENE.instantiate() as Node2D
+	root.add_child(mission)
+	await process_frame
+	var hud := mission.get_node("UI/MissionHUD") as MissionControlHud
+	var terminal := mission.get_node("UI/CommandTerminal") as VirtualCommandTerminal
+	var dashboard := mission.get_node("UI/TelemetryDashboard") as SimulatedTelemetryDashboard
+	var game_menu := mission.get_node("UI/GameMenu") as MissionGameMenu
+	var player := mission.get_node("Player") as PatchessePlayer
+	_check_hud_controls(hud)
+	await _check_station_prompts(mission, hud, player)
+	await _check_menu_and_rebinding(game_menu)
+	await _check_settings(game_menu)
+	await _check_shortcuts(mission, game_menu)
+
+	_hud_button(hud, "MenuButton").pressed.emit()
+	await process_frame
+	_check(game_menu.visible, "The HUD menu button did not open the main menu")
+	var main_menu_actions: Dictionary = game_menu.get("_action_buttons")
+	var reset_without_session: Button = main_menu_actions.get("confirm_reset")
+	_check(reset_without_session != null and reset_without_session.disabled, "Reset was enabled without an active session")
+	(main_menu_actions.get("resume") as Button).pressed.emit()
+	await process_frame
+	_check(not game_menu.visible and bool(player.get("_controls_enabled")), "Resume did not return to gameplay")
+
+	_hud_button(hud, "ConnectButton").pressed.emit()
+	if not await _wait_for_session():
+		_fail("Connect button did not initialize the local Python session")
+		_finish()
+		return
+	var initial_state := await _wait_for_state("paused", -1.0, 1.0)
+	_check(not initial_state.is_empty(), "Initial simulation state did not load")
+	_check(str(hud.get("_time_label").text).contains("0.000 s"), "HUD did not display the live virtual time")
+	_check(str(hud.get("_status_label").text).contains("Paused"), "HUD did not display the backend pause state")
+	_check(str(hud.get("_scale_label").text).contains("1"), "HUD did not display the backend time scale")
+	var initial_pending := int(initial_state.get("simulation", {}).get("pending_event_count", -1))
+	_check(str(hud.get("_pending_label").text).ends_with(str(initial_pending)), "HUD did not display the backend pending-event count")
+	_check(str(hud.get("_mission_label").text).contains("nominal"), "HUD did not display backend mission status")
+	_check(_hud_button(hud, "PauseButton").disabled, "Pause should be disabled while paused")
+	_check(not _hud_button(hud, "ResumeButton").disabled, "Resume should be enabled while paused")
+	_check(_hud_button(hud, "NextEventButton").disabled, "Next Event should be disabled without pending events")
+
+	_hud_button(hud, "ResumeButton").pressed.emit()
+	var running_state := await _wait_for_state("running")
+	_check(not running_state.is_empty(), "Resume button did not advance the backend pause state")
+	_check(not _hud_button(hud, "PauseButton").disabled, "Pause should enable after resume")
+	_hud_button(hud, "PauseButton").pressed.emit()
+	var paused_state := await _wait_for_state("paused")
+	_check(not paused_state.is_empty(), "Pause button did not pause the backend clock")
+	_check(not _hud_button(hud, "ResumeButton").disabled, "Resume should enable after pause")
+
+	var scale_spin := hud.find_child("CustomTimeScale", true, false) as SpinBox
+	scale_spin.value = 10_000.0
+	_hud_button(hud, "ApplyScaleButton").pressed.emit()
+	var scaled_state := await _wait_for_state("paused", -1.0, 10_000.0)
+	_check(not scaled_state.is_empty(), "Custom time scale button did not update Python")
+	var scale_presets := hud.find_child("TimeScalePresets", true, false) as OptionButton
+	for index in range(scale_presets.item_count):
+		scale_presets.select(index)
+		scale_presets.item_selected.emit(index)
+		var factor := float(scale_presets.get_item_metadata(index))
+		var preset_state := await _wait_for_state("paused", -1.0, factor)
+		_check(not preset_state.is_empty(), "Time scale preset ×%s did not update Python" % factor)
+
+	_hud_button(hud, "TerminalButton").pressed.emit()
+	await process_frame
+	_check(terminal.visible, "Terminal shortcut button did not open the terminal")
+	_check(_input_manager.is_text_entry_focused(), "Terminal did not focus its command field")
+	var paused_before_text_p := await _request("read_state")
+	_send_key(KEY_P, true)
+	await process_frame
+	_send_key(KEY_P, false)
+	await process_frame
+	var paused_after_text_p := await _request("read_state")
+	_check(
+		str(paused_before_text_p.get("payload", {}).get("simulation", {}).get("status", ""))
+		== str(paused_after_text_p.get("payload", {}).get("simulation", {}).get("status", "")),
+		"P changed scientific time while the terminal field had focus"
+	)
+	var entry := terminal.get_node("Panel/Margin/Column/Entry") as LineEdit
+	_check(entry.has_focus(), "Terminal command field lost focus")
+	for _attempt in range(300):
+		if not (terminal.get("_catalog_by_name") as Dictionary).is_empty():
+			break
+		await process_frame
+	_check(not terminal.get("_catalog_by_name").is_empty(), "Terminal did not load Python command help")
+	var unknown_command: Dictionary = terminal.call("_parse_command", "not_a_command")
+	_check(not bool(unknown_command.get("valid", true)), "Unknown command was not rejected by the terminal")
+	var invalid_transition: Dictionary = terminal.call("_parse_command", "transition_state impossible")
+	_check(not bool(invalid_transition.get("valid", true)), "Invalid state value was not rejected by the terminal")
+	var valid_transition: Dictionary = terminal.call("_parse_command", "transition_state safe_mode")
+	_check(bool(valid_transition.get("valid", false)), "A supported transition was rejected by the Python catalog")
+	entry.clear()
+	entry.text = "request"
+	terminal.call("_complete_command")
+	_check(entry.text == "request_telemetry", "Tab completion did not use the Python command catalog")
+	entry.clear()
+	terminal.call("_on_text_submitted", "request_telemetry")
+	terminal.call("_on_text_submitted", "get_state")
+	await _wait_for_terminal_submission(terminal)
+	terminal.call("_navigate_history", -1)
+	_check(entry.text == "request_telemetry", "Command history did not restore the last submitted command")
+	entry.clear()
+	var submitted_state := await _request("read_state")
+	var submitted_commands: Array = submitted_state.get("payload", {}).get("commands", [])
+	_check(submitted_commands.size() == 1, "Terminal did not submit exactly one backend command")
+	var command_id := ""
+	if not submitted_commands.is_empty():
+		var submitted: Dictionary = submitted_commands.back()
+		command_id = str(submitted.get("command_id", ""))
+		_check(str(submitted.get("status", "")) == "in_transit", "Command did not enter outbound propagation")
+
+	_send_key(KEY_ESCAPE, true)
+	await process_frame
+	_send_key(KEY_ESCAPE, false)
+	await process_frame
+	_check(not terminal.visible, "Escape did not close the active terminal panel first")
+	_check(bool(player.get("_controls_enabled")), "Closing the terminal did not restore player controls")
+	_check(_hud_button(hud, "ConnectButton").has_focus(), "Closing the terminal did not restore HUD keyboard focus")
+
+	await _step_and_check(mission, 1.0, ["processing", "in_transit"])
+	await _step_and_check(mission, 1.25, ["response_in_transit", "processing"])
+	var completed_state := await _step_and_check(mission, 2.25, ["completed"])
+	_check(str(hud.get("_time_label").text).contains("2.250 s"), "HUD did not refresh after advancing a backend event")
+	var completed_command := _find_command(completed_state, command_id)
+	_check(
+		is_equal_approx(float(completed_command.get("response_time_s", -1.0)), 2.25),
+		"The command response did not arrive at the modeled 2.25-second round trip"
+	)
+	var telemetry := await _request("read_telemetry")
+	var packets: Array = telemetry.get("payload", {}).get("packets", [])
+	_check(packets.size() == 1, "Completed request_telemetry did not produce exactly one packet")
+	if not packets.is_empty():
+		var packet: Dictionary = packets[0]
+		var measurements: Array = packet.get("measurements", [])
+		_check(not str(packet.get("source", "")).is_empty(), "Telemetry source was missing")
+		_check(not str(packet.get("model_version", "")).is_empty(), "Telemetry model version was missing")
+		_check(not measurements.is_empty(), "Telemetry measurements were missing")
+		if not measurements.is_empty():
+			var measurement: Dictionary = measurements[0]
+			_check(str(measurement.get("provenance", "")) == "Simulated", "Telemetry provenance was not marked Simulated")
+			_check(measurement.has("unit") and measurement.has("generated_time_s"), "Telemetry unit or virtual timestamp was missing")
+	_check(_hud_button(hud, "NextEventButton").disabled, "Next Event should disable after the event queue is empty")
+
+	await _check_reset_confirmation(game_menu)
+	await _check_telemetry_button(hud, dashboard)
+	_check(bool(player.get("_controls_enabled")), "Closing telemetry did not restore player controls")
+	_check(_hud_button(hud, "ConnectButton").has_focus(), "Closing telemetry did not restore HUD keyboard focus")
+	await _check_quit_action()
+	if _failed:
+		quit(1)
+	else:
+		print("PASS: HUD buttons, menu, settings, rebinding, text focus, pause, time scale, commands, round trip, telemetry, reset confirmation")
+		quit(0)
+
+
+func _check_hud_controls(hud: MissionControlHud) -> void:
+	for node_name in [
+		"ConnectButton", "PauseButton", "ResumeButton", "NextEventButton",
+		"TimeScalePresets", "CustomTimeScale", "ApplyScaleButton",
+		"TelemetryButton", "TerminalButton", "MissionButton", "HelpButton", "MenuButton",
+	]:
+		_check(hud.find_child(node_name, true, false) != null, "HUD control missing: %s" % node_name)
+
+
+func _hud_button(hud: MissionControlHud, node_name: String) -> Button:
+	return hud.find_child(node_name, true, false) as Button
+
+
+func _check_menu_and_rebinding(game_menu: MissionGameMenu) -> void:
+	game_menu.open_view("menu")
+	await process_frame
+	var controls := game_menu.find_child("MenuAction_controls", true, false) as Button
+	_check(controls != null, "Main menu Controls action was not built")
+	if controls == null:
+		return
+	controls.pressed.emit()
+	await process_frame
+	_check(game_menu.current_view == "controls", "Controls menu action did not open its settings view")
+	var original_keys: Array[int] = []
+	for event in InputMap.action_get_events("move_up"):
+		if event is InputEventKey and event.physical_keycode != 0:
+			original_keys.append(event.physical_keycode)
+	var rebind := game_menu.find_child("Rebind_move_up", true, false) as Button
+	_check(rebind != null, "Move-up reassignment button was not built")
+	var cancel_capture := game_menu.find_child("Rebind_move_down", true, false) as Button
+	if cancel_capture != null:
+		cancel_capture.pressed.emit()
+		_send_key(KEY_ESCAPE, true)
+		await process_frame
+		_send_key(KEY_ESCAPE, false)
+		await process_frame
+		_check(game_menu.visible and game_menu.current_view == "controls", "Escape closed the menu instead of cancelling key capture")
+		_check(str(_input_manager.get("_capture_action")).is_empty(), "Escape did not cancel key capture")
+	if rebind != null:
+		rebind.pressed.emit()
+		_send_key(KEY_F12, true)
+		await process_frame
+		_send_key(KEY_F12, false)
+		await process_frame
+		_check(InputMap.action_get_events("move_up").size() == 1, "Rebinding did not replace the selected action")
+		var saved_bindings: Array = _input_manager._config.get_value("controls", "move_up", [])
+		_check(
+			saved_bindings.size() == 1 and int(saved_bindings[0]) == KEY_F12,
+			"Rebound controls were not saved to the local preferences file"
+		)
+	var restore := game_menu.find_child("MenuAction_restore_bindings", true, false) as Button
+	if restore != null:
+		restore.pressed.emit()
+		await process_frame
+		_check(_input_manager.get_binding_text("move_up") == "W / Up", "Restore defaults did not restore WASD and arrows")
+	_input_manager._apply_keys("move_up", original_keys)
+	_input_manager._save_preferences()
+	game_menu.close_menu()
+	await process_frame
+
+
+func _check_settings(game_menu: MissionGameMenu) -> void:
+	var original_resolution := _input_manager.get_resolution_index()
+	var original_mode := _input_manager.is_fullscreen()
+	var original_scale := _input_manager.get_ui_scale()
+	game_menu.open_view("settings")
+	await process_frame
+	var resolution := game_menu.find_child("ResolutionSelector", true, false) as OptionButton
+	var mode := game_menu.find_child("WindowModeSelector", true, false) as OptionButton
+	var scale := game_menu.find_child("UIScaleSlider", true, false) as HSlider
+	_check(resolution != null and resolution.item_count == 3, "Resolution settings were unavailable")
+	_check(mode != null and mode.item_count == 2, "Window mode settings were unavailable")
+	_check(scale != null, "UI scale setting was unavailable")
+	if resolution != null:
+		resolution.select(2)
+		resolution.item_selected.emit(2)
+		_check(_input_manager.get_resolution_index() == 2, "Resolution setting did not persist")
+	if mode != null:
+		mode.select(1 if not original_mode else 0)
+		mode.item_selected.emit(1 if not original_mode else 0)
+		_check(_input_manager.is_fullscreen() != original_mode, "Window mode setting did not update")
+	if scale != null:
+		scale.value = 1.2
+		_check(is_equal_approx(_input_manager.get_ui_scale(), 1.2), "UI scale slider did not update the display preference")
+	_input_manager.set_display_resolution(original_resolution)
+	_input_manager.set_display_mode(original_mode)
+	_input_manager.set_ui_scale(original_scale)
+	game_menu.close_menu()
+	await process_frame
+
+
+func _check_shortcuts(mission: Node2D, game_menu: MissionGameMenu) -> void:
+	_send_key(KEY_F1, true)
+	await process_frame
+	_send_key(KEY_F1, false)
+	await process_frame
+	_check(game_menu.visible and game_menu.current_view == "help", "F1 did not open help")
+	_check(not mission.get_node("UI/MissionHUD/CompactControlsGuide").visible, "F1 did not hide the compact guide while help is open")
+	_send_key(KEY_ESCAPE, true)
+	await process_frame
+	_send_key(KEY_ESCAPE, false)
+	await process_frame
+	_check(not game_menu.visible, "Escape did not close the help panel")
+	_check(mission.get_node("UI/MissionHUD/CompactControlsGuide").visible, "F1 help did not restore the compact guide on close")
+	_send_key(KEY_F2, true)
+	await process_frame
+	_send_key(KEY_F2, false)
+	await process_frame
+	_check(game_menu.visible and game_menu.current_view == "mission", "F2 did not open mission information")
+	game_menu.close_menu()
+	await process_frame
+	_send_key(KEY_F3, true)
+	await process_frame
+	_send_key(KEY_F3, false)
+	await process_frame
+	_check(mission.get_node("UI/TelemetryDashboard").visible, "F3 did not open telemetry")
+	_send_key(KEY_ESCAPE, true)
+	await process_frame
+	_send_key(KEY_ESCAPE, false)
+	await process_frame
+	_check(not mission.get_node("UI/TelemetryDashboard").visible, "Escape did not close telemetry")
+	_send_key(KEY_F4, true)
+	await process_frame
+	_send_key(KEY_F4, false)
+	await process_frame
+	_check(mission.get_node("UI/CommandTerminal").visible, "F4 did not open the command terminal")
+	_send_key(KEY_ESCAPE, true)
+	await process_frame
+	_send_key(KEY_ESCAPE, false)
+	await process_frame
+	_check(not mission.get_node("UI/CommandTerminal").visible, "Escape did not close the terminal opened with F4")
+	_check(bool(mission.get_node("Player").get("_controls_enabled")), "Closing shortcut panels did not restore movement")
+
+
+func _check_station_prompts(mission: Node2D, hud: MissionControlHud, player: PatchessePlayer) -> void:
+	var prompt := hud.find_child("InteractionPrompt", true, false) as Label
+	player.global_position = Vector2(260.0, 230.0)
+	for _frame in range(3):
+		await physics_frame
+	_check(prompt.text.contains("[E]") and prompt.text.contains("terminal"), "Nearby terminal did not show its interaction prompt")
+	player.global_position = Vector2(480.0, 420.0)
+	for _frame in range(3):
+		await physics_frame
+	_check(prompt.text.is_empty(), "Interaction prompt did not disappear outside station range")
+
+
+func _check_reset_confirmation(game_menu: MissionGameMenu) -> void:
+	var token_before := _api_client.session_token
+	game_menu.open_view("menu")
+	await process_frame
+	var reset_button: Button = game_menu.get("_action_buttons").get("confirm_reset")
+	_check(reset_button != null and not reset_button.disabled, "Reset action was unavailable in an active session")
+	if reset_button == null:
+		return
+	reset_button.pressed.emit()
+	await process_frame
+	var confirmation := game_menu.find_child("ResetConfirmation", true, false) as ConfirmationDialog
+	_check(confirmation != null and confirmation.visible, "Reset did not require explicit confirmation")
+	if confirmation != null:
+		confirmation.get_ok_button().pressed.emit()
+		var reset_state := await _wait_for_state("paused", 0.0, 1.0)
+		_check(not reset_state.is_empty(), "Confirmed reset did not reset the simulation clock")
+		_check(_api_client.session_token != token_before, "Confirmed reset did not issue a new session token")
+	game_menu.close_menu()
+	await process_frame
+
+
+func _check_telemetry_button(hud: MissionControlHud, dashboard: SimulatedTelemetryDashboard) -> void:
+	_hud_button(hud, "TelemetryButton").pressed.emit()
+	await process_frame
+	_check(dashboard.visible, "Telemetry HUD button did not open the dashboard")
+	var close_button := dashboard.find_child("CloseButton", true, false) as Button
+	_check(close_button != null, "Telemetry close button missing")
+	if close_button != null:
+		close_button.pressed.emit()
+		await process_frame
+	_check(not dashboard.visible, "Telemetry close button did not close the dashboard")
+
+
+func _check_quit_action() -> void:
+	var isolated_menu := MENU_SCRIPT.new() as MissionGameMenu
+	root.add_child(isolated_menu)
+	await process_frame
+	isolated_menu.open_view("menu")
+	await process_frame
+	isolated_menu.action_requested.connect(_record_menu_action)
+	var quit_button := isolated_menu.find_child("MenuAction_quit", true, false) as Button
+	_check(quit_button != null, "Quit action missing from main menu")
+	if quit_button != null:
+		quit_button.pressed.emit()
+		_check(_observed_menu_actions.has("quit"), "Quit button did not emit its application action")
+	isolated_menu.queue_free()
+
+
+func _record_menu_action(action: String) -> void:
+	_observed_menu_actions.append(action)
+
+
+func _step_and_check(
+	mission: Node2D,
+	expected_time: float,
+	expected_command_statuses: Array
+) -> Dictionary:
+	var hud := mission.get_node("UI/MissionHUD") as MissionControlHud
+	var button := _hud_button(hud, "NextEventButton")
+	var pending_state := await _wait_for_pending_event()
+	for _attempt in range(60):
+		if not button.disabled:
+			break
+		await process_frame
+	_check(not pending_state.is_empty() and not button.disabled, "Next Event should be enabled while an event is queued")
+	button.pressed.emit()
+	var state := await _wait_for_state("paused", expected_time, -1.0)
+	_check(not state.is_empty(), "Next Event did not advance to virtual time %.2f" % expected_time)
+	var commands: Array = state.get("commands", [])
+	if not commands.is_empty():
+		var status := str(commands.back().get("status", ""))
+		_check(status in expected_command_statuses, "Unexpected command status at t=%.2f: %s" % [expected_time, status])
+		if expected_time < 2.25:
+			_check(not commands.back().has("response_time_s") or commands.back()["response_time_s"] == null, "Command response arrived before the modeled round trip")
+	return state
+
+
+func _find_command(state: Dictionary, command_id: String) -> Dictionary:
+	for value in state.get("commands", []):
+		if value is Dictionary and str(value.get("command_id", "")) == command_id:
+			return value
+	return {}
+
+
+func _wait_for_terminal_submission(terminal: VirtualCommandTerminal) -> void:
+	for _attempt in range(300):
+		if not bool(terminal.get("_submission_pending")):
+			return
+		await process_frame
+
+
+func _wait_for_session() -> bool:
+	for _attempt in range(600):
+		if _api_client.has_session() and _api_client.connection_status == "connected":
+			return true
+		await process_frame
+	return false
+
+
+func _wait_for_pending_event() -> Dictionary:
+	for _attempt in range(60):
+		var result := await _request("read_state")
+		var state: Dictionary = result.get("payload", {})
+		if int(state.get("simulation", {}).get("pending_event_count", 0)) > 0:
+			return state
+		await process_frame
+	return {}
+
+
+func _wait_for_state(status: String, expected_time := -1.0, expected_scale := -1.0) -> Dictionary:
+	for _attempt in range(100):
+		var result := await _request("read_state")
+		if bool(result.get("succeeded", false)):
+			var state: Dictionary = result.get("payload", {})
+			var simulation: Dictionary = state.get("simulation", {})
+			var status_matches := status.is_empty() or str(simulation.get("status", "")) == status
+			var time_matches := expected_time < 0.0 or is_equal_approx(float(simulation.get("current_time_s", -2.0)), expected_time)
+			var scale_matches := expected_scale < 0.0 or is_equal_approx(float(simulation.get("time_scale", -2.0)), expected_scale)
+			if status_matches and time_matches and scale_matches:
+				return state
+		await process_frame
+	return {}
+
+
+func _request(method_name: String) -> Dictionary:
+	var request_id := int(_api_client.call(method_name))
+	while true:
+		var response: Array = await _api_client.request_completed
+		if int(response[0]) != request_id:
+			continue
+		return {
+			"succeeded": bool(response[1]),
+			"response_code": int(response[2]),
+			"payload": response[3] as Dictionary,
+			"error_message": str(response[4]),
+		}
+	return {}
+
+
+func _send_key(key: Key, pressed: bool) -> void:
+	var event := InputEventKey.new()
+	event.device = InputEvent.DEVICE_ID_KEYBOARD
+	event.physical_keycode = key
+	event.keycode = key
+	event.pressed = pressed
+	Input.parse_input_event(event)
+
+
+func _check(condition: bool, message: String) -> void:
+	if condition:
+		return
+	_fail(message)
+
+
+func _fail(message: String) -> void:
+	_failed = true
+	push_error(message)
+
+
+func _finish() -> void:
+	if _failed:
+		quit(1)
+	else:
+		print("PASS: functional Phase B UI/API flow")
+		quit(0)
