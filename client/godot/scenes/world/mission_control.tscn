@@ -1,0 +1,71 @@
+[gd_scene load_steps=10 format=3]
+
+[ext_resource type="Script" path="res://scripts/mission_control.gd" id="1_main"]
+[ext_resource type="Script" path="res://scripts/room_art.gd" id="2_room_art"]
+[ext_resource type="PackedScene" path="res://scenes/player/player.tscn" id="3_player"]
+[ext_resource type="PackedScene" path="res://scenes/stations/mission_station.tscn" id="4_station"]
+[ext_resource type="PackedScene" path="res://scenes/ui/mission_hud.tscn" id="5_hud"]
+[ext_resource type="PackedScene" path="res://scenes/ui/command_terminal.tscn" id="6_terminal"]
+[ext_resource type="PackedScene" path="res://scenes/ui/telemetry_dashboard.tscn" id="7_telemetry"]
+
+[sub_resource type="RectangleShape2D" id="Wall_horizontal"]
+size = Vector2(960, 32)
+
+[sub_resource type="RectangleShape2D" id="Wall_vertical"]
+size = Vector2(32, 576)
+
+[node name="MissionControl" type="Node2D"]
+script = ExtResource("1_main")
+
+[node name="RoomArt" type="Node2D" parent="."]
+script = ExtResource("2_room_art")
+
+[node name="Walls" type="StaticBody2D" parent="."]
+collision_layer = 1
+
+[node name="North" type="CollisionShape2D" parent="Walls"]
+position = Vector2(480, 16)
+shape = SubResource("Wall_horizontal")
+
+[node name="South" type="CollisionShape2D" parent="Walls"]
+position = Vector2(480, 624)
+shape = SubResource("Wall_horizontal")
+
+[node name="West" type="CollisionShape2D" parent="Walls"]
+position = Vector2(16, 320)
+shape = SubResource("Wall_vertical")
+
+[node name="East" type="CollisionShape2D" parent="Walls"]
+position = Vector2(944, 320)
+shape = SubResource("Wall_vertical")
+
+[node name="ComputerStation" parent="." instance=ExtResource("4_station")]
+position = Vector2(260, 230)
+station_id = "terminal"
+title_key = "UI_STATION_COMPUTER"
+
+[node name="TelemetryStation" parent="." instance=ExtResource("4_station")]
+position = Vector2(700, 230)
+station_id = "telemetry"
+title_key = "UI_STATION_TELEMETRY"
+
+[node name="Player" parent="." instance=ExtResource("3_player")]
+position = Vector2(480, 420)
+
+[node name="UI" type="CanvasLayer" parent="."]
+
+[node name="MissionHUD" parent="UI" instance=ExtResource("5_hud")]
+
+[node name="CommandTerminal" parent="UI" instance=ExtResource("6_terminal")]
+visible = false
+
+[node name="TelemetryDashboard" parent="UI" instance=ExtResource("7_telemetry")]
+visible = false
+
+[node name="AdvanceTimer" type="Timer" parent="."]
+wait_time = 0.1
+autostart = true
+
+[node name="RefreshTimer" type="Timer" parent="."]
+wait_time = 0.5
+autostart = true

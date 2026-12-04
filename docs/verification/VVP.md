@@ -1,0 +1,91 @@
+# Verification and Validation Plan — Phase A and Phase B
+
+This document records checks applicable to the Phase A implementation. The
+ERS-001 v0.6 source document was unavailable locally; the check names and IDs
+below come from the explicit project brief, not an independent review of the
+full ERS. No external scientific references were accessed during this work.
+
+## Verification methods
+
+| Method | Evidence |
+|---|---|
+| Unit test | Pure calculations, validation boundaries, state transitions, queue ordering, command validation, and telemetry encoding. |
+| Integration test | Outbound event, command-processing completion, state change timing, return event, and telemetry response. |
+| Reproducibility test | Two identical `run_demo` calls produce equal Python structures and JSON text. |
+| Static analysis | Ruff format/lint and strict mypy on the `src` package. |
+| Dependency check | `pip check`; runtime dependency list remains empty. |
+| CLI demonstration | `python -m patch_beyond`, `--json`, and JSON file export. |
+| Isolation guard | AST-based test rejects direct imports of common network/process modules and calls to `eval`, `exec`, `system`, or `popen` in runtime source. This is a scoped static guard, not a security certification or OS-level network monitor. |
+
+## Acceptance cases from the brief
+
+| ID | Acceptance intent | Status | Evidence and limitation |
+|---|---|---|---|
+| V-01 | At 299792.458 km, one-way light time is 1 s within 0.001 s. | Verified | `tests/unit/communications/test_latency.py`; result is 1.0 s. |
+| V-02 | Response arrives after outbound propagation, processing, and inbound propagation. | Verified | `tests/integration/test_communication_round_trip.py`; 1 s + 0.25 s + 1 s = 2.25 s. |
+| V-03 | Pause prevents ordinary clock advancement. | Partial | Unit tests verify ordinary advances stop and queued events remain; explicit `process_next_event()` is documented as a permitted one-event step while paused. Full saved-session restoration is not implemented. |
+| V-05 | Core scenario runs offline; full session saving remains pending. | Partial | CLI runs locally with no runtime network dependency; complete session persistence is absent. No OS-level network capture was performed. |
+| V-07 | Equal configuration and inputs produce equal results. | Verified | `tests/integration/test_reproducibility.py`; no random seeds or real timestamps enter the result. |
+| V-08 | Audit sources, units, assumptions, and model limits. | Partial | Units and assumptions are documented. ERS-001 and the listed external source content were not available or consulted, so source audit is incomplete. |
+| V-09 | Verify no operational-spacecraft communication route exists. | Partial | Runtime source has no socket/network client and has an AST import/call guard. This does not prove absence of every indirect or future route and is not a formal security assessment. |
+
+## Required local quality gates
+
+Run from the repository root with the project virtual environment active:
+
+```bash
+python -m pip check
+python -m ruff format --check src tests
+python -m ruff check src tests
+python -m mypy src
+python -m pytest -v
+python -m patch_beyond
+```
+
+The final run results are recorded in `docs/research/phase-a-report.md` after
+all documentation changes. Tests do not establish scientific validation of a
+Voyager replica; they verify the small models and software behavior stated
+here.
+
+## Phase B checks and evidence
+
+### Executed Python checks
+
+The Phase B suite adds engine and black-box loopback API coverage. The
+engineering report records the exact final counts and command outputs. These
+checks validate only the documented generic simulation and adapter contract.
+
+| Check | Expected evidence | Result |
+|---|---|---|
+| Phase A regression | Existing latency, event ordering, commands, state, telemetry, isolation, and reproducibility tests remain green. | `docs/research/phase-b-report.md`. |
+| Engine real-time update | Acceleration maps explicit real seconds to a virtual target; due events execute at their scheduled times; pause blocks regular advancement. | `tests/unit/simulation/test_engine.py`. |
+| API health, session, and authorization | Health works without a token; first reset returns a token; protected routes reject missing or invalid tokens. | `tests/integration/test_local_api.py`. |
+| API validation and error envelope | Invalid JSON and invalid fields return structured errors. | `tests/integration/test_local_api.py`. |
+| Command idempotency and ordering | Same request ID does not enqueue twice; changed payload conflicts; concurrent retries share one command; simultaneous commands retain submission order. | `tests/integration/test_local_api.py`. |
+| Pause, resume, scale, event step | Paused time remains fixed; resume applies the selected scale; explicit step processes one event. | `tests/integration/test_local_api.py`. |
+| API round trip and telemetry | Response time is 2.25 s at the demonstration configuration; telemetry preserves source, unit, value, timestamp, origin, and `Simulated` provenance. | `tests/integration/test_local_api.py`. |
+| Loopback boundary | Server construction rejects a non-loopback bind; tests talk only to `127.0.0.1`. | `tests/integration/test_local_api.py`; no OS-level packet capture was run. |
+| Ruff, mypy, dependency check, CLI | Format/lint/type checks, `pip check`, and CLI demonstration. | Exact final executions in `docs/research/phase-b-report.md`. |
+
+### Godot checks not executable here
+
+No Godot executable was found on `PATH` or in the checked Windows installation
+directories. The project has not been imported, parsed, or drawn by the Godot
+engine in this environment. These checks are therefore **pending**, not
+passed:
+
+- Godot headless project import and main-scene launch.
+- Player movement normalization, collisions, and station interaction.
+- HTTPRequest timeout and safe-read retry behavior in the actual engine.
+- Godot-to-Python connection, reset, command, event advance, and telemetry UI.
+- Visual layout, keyboard focus, localization import, and accessibility review.
+
+When Godot 4 is available, run:
+
+```bash
+godot --headless --path client/godot --editor --quit
+godot --headless --path client/godot --quit-after 5
+```
+
+Then complete the manual checklist in `docs/research/phase-b-report.md`.
+Headless checks do not replace observing the graphical application.

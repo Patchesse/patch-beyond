@@ -31,3 +31,8 @@ data/processed/*
 !data/processed/.gitkeep
 results/
 logs/
+
+# Godot-generated editor/import cache and temporary files
+client/godot/.godot/
+*.tmp
+*.bak
