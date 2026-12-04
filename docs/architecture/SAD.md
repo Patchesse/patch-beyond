@@ -1,4 +1,4 @@
-# Software Architecture Description — Phase A
+# Software Architecture Description — Phase A and Phase B
 
 **Project:** PATCH Beyond — **Status:** Phase A implementation description;
 not an approval of ERS-001.
@@ -52,6 +52,7 @@ this same service rather than implement its own command behavior.
 | `communications` | In-process messages and event-scheduled outbound/return propagation. |
 | `telemetry` | Versioned telemetry values with provenance and JSON-compatible serialization. |
 | `cli` | Reproducible offline scenario and text/JSON output. |
+| `api` | Standard-library loopback HTTP adapter, request validation, session token, and API server. |
 
 Only Python's standard library is used at runtime. No randomness or system
 timestamps are used in the demonstration output.
@@ -108,5 +109,55 @@ Voyager 1 emulation. The detailed FDS reconstruction remains outside Phase A.
 The module boundaries are exercised by unit, integration, timing, and
 reproducibility tests. `docs/verification/RTM.md` maps the Phase A requirement
 IDs provided in the brief; `docs/verification/VVP.md` records verification
-status and limits. Persistence, complete pause/resume restoration, mission
-adapters, and GUI integration remain future work.
+status and limits. Persistence, complete pause/resume restoration, and
+mission adapters remain future work in the Phase A baseline.
+
+## Phase B interactive architecture
+
+Phase B adds a small HTTP boundary without changing the scientific modules.
+The server in `patch_beyond.api.server` binds only to IPv4 loopback. Its
+`SimulationApi` service serializes each request under one `RLock` and calls
+the existing clock, engine, communication link, command processor, and
+telemetry generator. It contains no second latency equation or duplicate
+command implementation. A new engine operation, `advance_real_time`, applies
+the virtual clock's selected acceleration factor and processes events at
+their original scheduled nanosecond times.
+
+Godot is a presentation client. `ApiClient` uses `HTTPRequest`, holds the
+session token in memory, applies a timeout, queues state-changing requests,
+and retries safe reads only. Player movement and station detection do not
+call Python directly; the mission coordinator opens the terminal or telemetry
+panel, and each panel uses the same client/API route as every other control.
+The exact wire schema is documented in `docs/api/local-api-contract.md`.
+
+```mermaid
+flowchart LR
+    Player[CharacterBody2D] --> Station[Interactive stations]
+    Station --> UI[Mission UI coordinator]
+    UI --> HUD[HUD and time controls]
+    UI --> Terminal[Allow-listed terminal]
+    UI --> Telemetry[Provenance dashboard]
+    HUD --> Client[Godot HTTPRequest client]
+    Terminal --> Client
+    Telemetry --> Client
+    Client --> API[127.0.0.1 JSON API]
+    API --> Core[Existing Python simulation core]
+```
+
+Time semantics are explicit: Godot sends an accumulated real-time duration
+only while the last reported state is running. The Python engine multiplies
+that duration by the time-scale value. Pause ignores virtual advancement;
+event stepping explicitly processes one event and leaves the clock paused.
+Frame timing controls update cadence only; event timestamps and physical
+signal delays stay in the Python engine. This does not make total simulation
+time independent of elapsed user real time.
+
+The project uses GDScript, a 960×640 logical viewport, and Godot's
+Compatibility renderer. Temporary vector-drawn art is used for Patchesse,
+stations, and room decoration. The initial room is fictional, and the
+Patchesse design remains provisional. The final Godot version could not be
+detected locally, so engine loading and graphical behavior remain unverified.
+
+FastAPI was evaluated and not selected for this small offline tool. The ADR
+records its MIT license, framework dependencies, ASGI server requirement,
+advantages, and trade-offs. No Python runtime package was added.

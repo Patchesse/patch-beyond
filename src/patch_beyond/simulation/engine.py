@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from patch_beyond.simulation.clock import (
     VirtualClock,
     nanoseconds_to_seconds,
+    real_time_advance_nanoseconds,
     seconds_to_nanoseconds,
 )
 from patch_beyond.simulation.event import Event
@@ -132,6 +133,16 @@ class SimulationEngine:
     def run_until(self, target_time_s: float) -> tuple[EventRecord, ...]:
         """Process through a target time; a paused clock makes this a no-op."""
         target_ns = seconds_to_nanoseconds(target_time_s, name="target_time_s")
+        return self.run_until_ns(target_ns)
+
+    def run_until_ns(self, target_time_ns: int) -> tuple[EventRecord, ...]:
+        """Process through an exact integer-nanosecond target time."""
+        if isinstance(target_time_ns, bool) or not isinstance(target_time_ns, int):
+            raise TypeError("target_time_ns must be an integer.")
+        if target_time_ns < 0:
+            raise ValueError("target_time_ns must be non-negative.")
+        nanoseconds_to_seconds(target_time_ns)
+        target_ns = target_time_ns
         if target_ns < self.clock.now_ns:
             raise ValueError("Target time cannot be before the current virtual time.")
         if self.clock.is_paused:
@@ -147,6 +158,25 @@ class SimulationEngine:
                 records.append(record)
         self.clock._advance_to_ns(target_ns)
         return tuple(records)
+
+    def advance_real_time(self, real_duration_s: float) -> tuple[EventRecord, ...]:
+        """Advance from a supplied real duration and process due events.
+
+        The acceleration factor scales the target virtual time. Events still
+        execute at their scheduled nanosecond timestamps, independent of how
+        frequently a caller supplies real-time updates. While paused, this
+        records supplied real time but leaves virtual time and the queue alone.
+        """
+        real_ns, simulated_ns = real_time_advance_nanoseconds(
+            real_duration_s, self.clock.acceleration_factor
+        )
+        if self.clock.is_paused:
+            self.clock._record_real_elapsed_ns(real_ns)
+            return ()
+        target_ns = self.clock.now_ns + simulated_ns
+        nanoseconds_to_seconds(target_ns)
+        self.clock._record_real_elapsed_ns(real_ns)
+        return self.run_until_ns(target_ns)
 
     def run(self) -> tuple[EventRecord, ...]:
         """Process pending events until the queue is empty or the clock pauses."""

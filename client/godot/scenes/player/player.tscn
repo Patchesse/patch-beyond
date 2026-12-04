@@ -1,0 +1,39 @@
+[gd_scene load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://scripts/player_controller.gd" id="1_player"]
+[ext_resource type="Script" path="res://scripts/patchesse_placeholder.gd" id="2_placeholder"]
+
+[sub_resource type="CapsuleShape2D" id="CapsuleShape_player"]
+radius = 8.0
+height = 20.0
+
+[sub_resource type="CircleShape2D" id="CircleShape_interaction"]
+radius = 42.0
+
+[node name="Patchesse" type="CharacterBody2D"]
+collision_layer = 1
+collision_mask = 1
+script = ExtResource("1_player")
+move_speed = 145.0
+motion_mode = 1
+
+[node name="BodyCollision" type="CollisionShape2D" parent="."]
+shape = SubResource("CapsuleShape_player")
+
+[node name="PatchessePlaceholder" type="Node2D" parent="."]
+script = ExtResource("2_placeholder")
+
+[node name="InteractionArea" type="Area2D" parent="."]
+collision_layer = 0
+collision_mask = 2
+monitoring = true
+
+[node name="InteractionShape" type="CollisionShape2D" parent="InteractionArea"]
+shape = SubResource("CircleShape_interaction")
+
+[node name="Camera2D" type="Camera2D" parent="."]
+position_smoothing_enabled = false
+limit_left = 0
+limit_top = 0
+limit_right = 960
+limit_bottom = 640

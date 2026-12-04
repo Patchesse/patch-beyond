@@ -1,4 +1,4 @@
-# Requirements Traceability Matrix — Phase A
+# Requirements Traceability Matrix — Phase A and Phase B
 
 **Source limitation:** ERS-001 v0.6 was named by the project brief but was not
 present in the local checkout. This is a provisional mapping of only the
@@ -33,3 +33,35 @@ implementation is claimed.
 | RNF-018 | Evaluate external components. | Partial | Partial | No runtime external component was added; a formal component evaluation is not applicable/completed. |
 
 No requirement is declared fully satisfied solely because a module exists.
+
+## Phase B mapping from the project brief
+
+The ERS source file is still unavailable. The summaries below are copied from
+the Phase B request, so `Complete` means the stated Phase B slice has code and
+executed evidence where available. `Partial` means functionality is scoped or
+its required integration evidence is missing. `Pending` means no Phase B
+support is claimed. These statuses do not approve or replace ERS-001.
+
+| ID | Requirement summary from request | Implementation | Verification | Evidence / remaining work |
+|---|---|---|---|---|
+| RF-001 | Virtual operational state. | Complete for the generic model. | Complete for Python/API behavior. | `SpacecraftState`, authenticated state API, regression tests. No Voyager-specific state is inferred. |
+| RF-002 | Virtual commands. | Partial. | Partial. | Existing allow-list is exposed by the API and a terminal scene; API validates and models effects. Godot terminal runtime remains pending. |
+| RF-003 | Signal latency. | Complete for the existing fixed-distance model. | Complete for engine/API behavior. | Demonstration and API round-trip test return at 2.25 s. No historical geometry is modeled. |
+| RF-004 | Simulated telemetry. | Partial. | Partial. | API serialization and dashboard source preserve metadata; Godot rendering is pending. Only generic `Simulated` status exists. |
+| RF-010 | Individual sessions. | Partial. | Partial. | Local in-memory session, reset, and token exist; no persistence, restoration, or multiple independent concurrent sessions. |
+| RF-017 | Pixel-art exploration and station interaction. | Partial. | Pending in Godot. | Room, collision boundaries, player, stations, interaction area, and provisional art are authored; engine and visual interaction are not run here. |
+| RF-018 | Graphical controls and virtual terminal. | Partial. | Partial. | Shared API command route and UI scenes exist; API is tested, Godot UI runtime is pending. |
+| RF-019 | Virtual time control. | Complete in the Python engine/API. | Complete for Python/API; Godot UI pending. | Pause/resume, acceleration, real-time advance, and one-event step have tests. Event timestamps remain engine-owned. |
+| RF-034 | Patchesse avatar and basic tutor; avatar only in this phase. | Partial. | Pending in Godot. | Original geometric cat placeholder and movement/animation interface exist. No tutor behavior or final design is claimed. |
+| RF-036 | Offline individual sessions. | Partial. | Partial. | Runtime API has no outbound client and listens on loopback; Python/API tests work locally. No OS-level network monitor or Godot offline run was available. |
+| RF-038 | Language architecture. | Partial. | Pending in Godot. | UI keys are externalized in `locales/en.csv`; localization import and runtime fallback are not engine-verified. |
+| RF-043 | English interface. | Partial. | Pending in Godot. | English labels are provided through the translation table; actual screen output is not visually verified. |
+| RNF-002 | Separate science engine and GUI. | Complete. | Complete for Python/API boundaries. | Godot submits JSON to a thin adapter; the Python CLI and engine run independently. |
+| RNF-004 | Reproducibility. | Complete for scientific results. | Complete for Python regression and event/API tests. | Deterministic engine results and scheduled event times are retained. Random session tokens are authentication metadata, not simulation inputs. |
+| RNF-006 | Operational infrastructure isolation. | Partial. | Partial. | API bind guard is tested and no outbound spacecraft protocol is implemented. No OS monitor or formal security review was run. |
+| RNF-007 | Maintainability and testing. | Complete for delivered Python scope. | Complete for available Python checks. | Tests, Ruff, mypy, architecture, API contract, ADR, VVP, RTM, and risk register. Godot test execution remains pending. |
+| RNF-010 | Accessibility. | Partial. | Pending. | Keyboard movement, focusable buttons, and text labels are provided; no accessibility review was performed. |
+| RNF-015 | Local autonomy. | Partial. | Partial. | Python service and CLI use the standard library and bind only locally. Godot and full offline desktop startup remain to be verified. |
+
+No Phase B row claims full ERS-001 compliance. Requirements whose complete ERS
+acceptance criteria were not supplied remain provisional.

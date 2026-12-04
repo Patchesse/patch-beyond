@@ -42,6 +42,31 @@ def seconds_to_nanoseconds_ceil(seconds: float, *, name: str = "duration") -> in
     return int(nanoseconds)
 
 
+def real_time_advance_nanoseconds(
+    real_duration_s: float, acceleration_factor: float
+) -> tuple[int, int]:
+    """Convert supplied real time to real and scaled virtual nanoseconds."""
+    real_seconds = _seconds_decimal(real_duration_s, "real_duration_s")
+    if isinstance(acceleration_factor, bool) or not isinstance(
+        acceleration_factor, (int, float)
+    ):
+        raise TypeError("acceleration_factor must be a real number.")
+    if not math.isfinite(acceleration_factor) or acceleration_factor <= 0:
+        raise ValueError("acceleration_factor must be finite and positive.")
+    factor = Decimal(str(acceleration_factor))
+    real_ns = int(
+        (real_seconds * _NANOSECONDS_PER_SECOND_DECIMAL).to_integral_value(
+            rounding=ROUND_HALF_EVEN
+        )
+    )
+    scaled_ns = int(
+        (real_seconds * factor * _NANOSECONDS_PER_SECOND_DECIMAL).to_integral_value(
+            rounding=ROUND_HALF_EVEN
+        )
+    )
+    return real_ns, scaled_ns
+
+
 def nanoseconds_to_seconds(nanoseconds: int) -> float:
     """Convert an integer nanosecond time to finite floating-point seconds."""
     if isinstance(nanoseconds, bool) or not isinstance(nanoseconds, int):
@@ -115,21 +140,20 @@ class VirtualClock:
         This method does not wait or read a system clock. While paused, real
         elapsed time is recorded but no simulated time is added.
         """
-        real_ns = seconds_to_nanoseconds(real_duration_s, name="real_duration_s")
-        scaled_ns_decimal = (
-            Decimal(str(real_duration_s))
-            * Decimal(str(self._acceleration_factor))
-            * _NANOSECONDS_PER_SECOND_DECIMAL
-        ).to_integral_value(rounding=ROUND_HALF_EVEN)
-        scaled_ns = int(scaled_ns_decimal)
-        next_real_ns = self._real_elapsed_ns + real_ns
-        nanoseconds_to_seconds(next_real_ns)
+        real_ns, scaled_ns = real_time_advance_nanoseconds(
+            real_duration_s, self._acceleration_factor
+        )
         if not self._paused:
             self._validate_next_time(self._now_ns + scaled_ns)
-        self._real_elapsed_ns = next_real_ns
+        self._record_real_elapsed_ns(real_ns)
         if not self._paused:
             self._now_ns += scaled_ns
         return self.now_s
+
+    def _record_real_elapsed_ns(self, real_duration_ns: int) -> None:
+        next_real_ns = self._real_elapsed_ns + real_duration_ns
+        nanoseconds_to_seconds(next_real_ns)
+        self._real_elapsed_ns = next_real_ns
 
     def _advance_by_ns(self, duration_ns: int) -> float:
         next_time_ns = self._now_ns + duration_ns

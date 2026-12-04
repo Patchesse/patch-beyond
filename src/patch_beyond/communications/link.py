@@ -73,6 +73,11 @@ class CommunicationLink:
         return tuple(self._outcomes)
 
     @property
+    def command_results(self) -> dict[str, CommandResult]:
+        """Return a snapshot of commands processed by the virtual spacecraft."""
+        return dict(self._results)
+
+    @property
     def messages(self) -> tuple[Message, ...]:
         return tuple(self._messages.values())
 

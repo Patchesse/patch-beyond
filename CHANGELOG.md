@@ -3,6 +3,22 @@
 Changes for the project are recorded here. This file does not imply a formal
 release or approval of the draft ERS.
 
+## Unreleased — Phase B interactive environment
+
+- Added a loopback-only Python JSON API adapter over the existing simulation
+  engine, with session tokens, structured validation errors, serialized
+  access, command idempotency keys, event stepping, and simulated telemetry.
+- Added engine real-time advancement that applies the selected time scale and
+  processes events at their existing scheduled nanosecond times.
+- Evaluated FastAPI and chose a standard-library HTTP server to preserve the
+  no-runtime-dependency and offline goals for this small local adapter.
+- Added a Godot 4 Compatibility-renderer project with a fictional top-down
+  room, temporary Patchesse placeholder, interactive console stations,
+  reusable HTTP client, time controls, virtual terminal, and telemetry view.
+- Added API, Godot architecture, startup, verification, and decision records.
+- Recorded that Godot and ERS-001 were not locally available; graphical and
+  headless Godot verification remain pending.
+
 ## Unreleased — Phase A scientific simulation engine
 
 - Preserved and verified the A.1 SI constants and distance conversions.

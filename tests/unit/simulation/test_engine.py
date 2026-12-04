@@ -124,3 +124,36 @@ def test_unhandled_event_is_recorded_as_a_failure() -> None:
     assert record is not None
     assert record.status == "failed"
     assert record.error == "KeyError: 'unhandled'"
+
+
+def test_real_time_advance_applies_scale_and_processes_events_at_scheduled_time() -> (
+    None
+):
+    clock = VirtualClock(acceleration_factor=10.0)
+    engine = SimulationEngine(clock)
+    seen: list[float] = []
+    engine.register_handler(
+        "tick", lambda _event, current: seen.append(current.clock.now_s)
+    )
+    engine.schedule_event("tick", 1.0)
+
+    records = engine.advance_real_time(0.15)
+
+    assert [record.processed_time_s for record in records] == [1.0]
+    assert seen == [1.0]
+    assert clock.now_s == 1.5
+    assert clock.real_time_elapsed_s == 0.15
+
+
+def test_paused_real_time_advance_does_not_change_virtual_time_or_process_events() -> (
+    None
+):
+    clock = VirtualClock()
+    clock.pause()
+    engine = SimulationEngine(clock)
+    engine.schedule_event("tick", 1.0)
+
+    assert engine.advance_real_time(2.0) == ()
+    assert clock.now_s == 0.0
+    assert clock.real_time_elapsed_s == 2.0
+    assert len(engine.pending_events) == 1
