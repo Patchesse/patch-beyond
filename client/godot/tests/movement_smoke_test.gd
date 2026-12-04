@@ -1,0 +1,243 @@
+extends SceneTree
+
+const PLAYER_SCENE: PackedScene = preload("res://scenes/player/player.tscn")
+const STATION_SCENE: PackedScene = preload("res://scenes/stations/mission_station.tscn")
+const TERMINAL_SCENE: PackedScene = preload("res://scenes/ui/command_terminal.tscn")
+const MOVE_FRAMES := 8
+
+var _failed := false
+var _interaction_station: Node
+
+
+func _initialize() -> void:
+	call_deferred("_run")
+
+
+func _run() -> void:
+	var world := Node2D.new()
+	root.add_child(world)
+	_add_test_walls(world)
+
+	var player := PLAYER_SCENE.instantiate() as CharacterBody2D
+	player.position = Vector2(480.0, 420.0)
+	world.add_child(player)
+
+	var terminal_station := STATION_SCENE.instantiate()
+	terminal_station.set("station_id", "terminal")
+	terminal_station.position = Vector2(260.0, 230.0)
+	world.add_child(terminal_station)
+
+	await process_frame
+	await physics_frame
+	_check_input_map()
+
+	var cardinal_distance := await _check_key_moves(
+		player, KEY_D, Vector2.RIGHT, "D"
+	)
+	await _check_key_moves(player, KEY_A, Vector2.LEFT, "A")
+	await _check_key_moves(player, KEY_W, Vector2.UP, "W")
+	await _check_key_moves(player, KEY_S, Vector2.DOWN, "S")
+	await _check_key_moves(player, KEY_RIGHT, Vector2.RIGHT, "Right")
+	await _check_key_moves(player, KEY_LEFT, Vector2.LEFT, "Left")
+	await _check_key_moves(player, KEY_UP, Vector2.UP, "Up")
+	await _check_key_moves(player, KEY_DOWN, Vector2.DOWN, "Down")
+	await _check_diagonal(player, cardinal_distance)
+	await _check_wall_collision(player)
+	await _check_station_interaction(player, terminal_station)
+	await _check_interface_recovery(world, player)
+
+	if _failed:
+		quit(1)
+	else:
+		print("PASS: WASD, arrows, normalized diagonal, walls, interaction, and UI recovery")
+		quit(0)
+
+
+func _check_input_map() -> void:
+	for action in ["move_up", "move_down", "move_left", "move_right", "interact"]:
+		_expect(InputMap.has_action(action), "InputMap is missing action %s" % action)
+	_expect_physical_key("move_up", KEY_W)
+	_expect_physical_key("move_down", KEY_S)
+	_expect_physical_key("move_left", KEY_A)
+	_expect_physical_key("move_right", KEY_D)
+	_expect_physical_key("move_up", KEY_UP)
+	_expect_physical_key("move_down", KEY_DOWN)
+	_expect_physical_key("move_left", KEY_LEFT)
+	_expect_physical_key("move_right", KEY_RIGHT)
+	_expect_physical_key("interact", KEY_E)
+
+
+func _check_key_moves(
+	player: CharacterBody2D,
+	key: Key,
+	direction: Vector2,
+	label: String
+) -> float:
+	player.velocity = Vector2.ZERO
+	var start := player.global_position
+	_send_physical_key(key, true)
+	await physics_frame
+	for _frame in range(MOVE_FRAMES):
+		await physics_frame
+	_send_physical_key(key, false)
+	await physics_frame
+	var movement := player.global_position - start
+	_expect(
+		movement.dot(direction) > 5.0,
+		"%s did not change Patchesse's position in direction %s (delta %s)" % [
+			label, direction, movement
+		]
+	)
+	return movement.length()
+
+
+func _check_diagonal(player: CharacterBody2D, cardinal_distance: float) -> void:
+	player.velocity = Vector2.ZERO
+	var start := player.global_position
+	_send_physical_key(KEY_W, true)
+	_send_physical_key(KEY_D, true)
+	await physics_frame
+	_expect(
+		Input.is_action_pressed("move_up") and Input.is_action_pressed("move_right"),
+		"W+D did not activate both diagonal actions"
+	)
+	for _frame in range(MOVE_FRAMES):
+		await physics_frame
+	_send_physical_key(KEY_W, false)
+	_send_physical_key(KEY_D, false)
+	await physics_frame
+	var movement := player.global_position - start
+	_expect(movement.x > 0.0 and movement.y < 0.0, "Diagonal input moved in the wrong direction")
+	_expect(
+		absf(absf(movement.x) - absf(movement.y)) < 1.0,
+		"Diagonal input was not evenly normalized: %s" % movement
+	)
+	_expect(
+		absf(movement.length() - cardinal_distance) < cardinal_distance * 0.15,
+		"Diagonal speed exceeded cardinal speed: diagonal=%s cardinal=%s" % [
+			movement.length(), cardinal_distance
+		]
+	)
+
+
+func _check_wall_collision(player: CharacterBody2D) -> void:
+	player.global_position = Vector2(900.0, 320.0)
+	player.velocity = Vector2.ZERO
+	await physics_frame
+	_send_physical_key(KEY_D, true)
+	for _frame in range(30):
+		await physics_frame
+	_send_physical_key(KEY_D, false)
+	await physics_frame
+	_expect(
+		player.global_position.x <= 921.0,
+		"Patchesse crossed the east wall: x=%s" % player.global_position.x
+	)
+	_expect(
+		player.global_position.x > 910.0,
+		"Patchesse did not approach the east wall: x=%s" % player.global_position.x
+	)
+	player.global_position = Vector2(480.0, 420.0)
+	player.velocity = Vector2.ZERO
+	await physics_frame
+
+
+func _check_station_interaction(player: CharacterBody2D, station: Node) -> void:
+	player.global_position = Vector2(300.0, 230.0)
+	player.velocity = Vector2.ZERO
+	player.interaction_requested.connect(_on_interaction_requested)
+	for _frame in range(3):
+		await physics_frame
+	var event := InputEventKey.new()
+	event.physical_keycode = KEY_E
+	event.keycode = KEY_E
+	event.pressed = true
+	_expect(event.is_action_pressed("interact"), "E did not match the interact action")
+	player.call("_unhandled_input", event)
+	_expect(_interaction_station == station, "E did not interact with the nearby terminal station")
+	player.global_position = Vector2(480.0, 420.0)
+	await physics_frame
+
+
+func _check_interface_recovery(world: Node2D, player: CharacterBody2D) -> void:
+	var terminal := TERMINAL_SCENE.instantiate() as Control
+	world.add_child(terminal)
+	terminal.visible = true
+	terminal.close_requested.connect(_close_test_interface.bind(terminal, player))
+	player.set_controls_enabled(false)
+	var blocked_start := player.global_position
+	_send_physical_key(KEY_D, true)
+	for _frame in range(MOVE_FRAMES):
+		await physics_frame
+	_send_physical_key(KEY_D, false)
+	_expect(
+		player.global_position.is_equal_approx(blocked_start),
+		"Patchesse moved while the terminal interface was open"
+	)
+	var close_button := terminal.get_node("Panel/Margin/Column/CloseButton") as Button
+	close_button.pressed.emit()
+	await process_frame
+	_expect(not terminal.visible, "Close button did not hide the terminal interface")
+	var recovered_start := player.global_position
+	_send_physical_key(KEY_D, true)
+	for _frame in range(MOVE_FRAMES):
+		await physics_frame
+	_send_physical_key(KEY_D, false)
+	await physics_frame
+	_expect(
+		player.global_position.x > recovered_start.x,
+		"Patchesse did not move after closing the interface"
+	)
+
+
+func _close_test_interface(terminal: Control, player: CharacterBody2D) -> void:
+	terminal.visible = false
+	player.set_controls_enabled(true)
+
+
+func _on_interaction_requested(station: Node) -> void:
+	_interaction_station = station
+
+
+func _send_physical_key(key: Key, pressed: bool) -> void:
+	var event := InputEventKey.new()
+	event.physical_keycode = key
+	event.keycode = key
+	event.pressed = pressed
+	Input.parse_input_event(event)
+
+
+func _add_test_walls(world: Node2D) -> void:
+	var walls := StaticBody2D.new()
+	walls.collision_layer = 1
+	walls.collision_mask = 1
+	world.add_child(walls)
+	_add_wall_shape(walls, Vector2(480.0, 16.0), Vector2(960.0, 32.0))
+	_add_wall_shape(walls, Vector2(480.0, 624.0), Vector2(960.0, 32.0))
+	_add_wall_shape(walls, Vector2(16.0, 320.0), Vector2(32.0, 576.0))
+	_add_wall_shape(walls, Vector2(944.0, 320.0), Vector2(32.0, 576.0))
+
+
+func _add_wall_shape(walls: StaticBody2D, position: Vector2, size: Vector2) -> void:
+	var collision := CollisionShape2D.new()
+	var rectangle := RectangleShape2D.new()
+	rectangle.size = size
+	collision.shape = rectangle
+	collision.position = position
+	walls.add_child(collision)
+
+
+func _expect(condition: bool, message: String) -> void:
+	if condition:
+		return
+	_failed = true
+	push_error(message)
+
+
+func _expect_physical_key(action: String, key: Key) -> void:
+	var found := false
+	for event in InputMap.action_get_events(action):
+		if event is InputEventKey and event.physical_keycode == key:
+			found = true
+			break
+	_expect(found, "%s is missing physical key %s" % [action, key])
