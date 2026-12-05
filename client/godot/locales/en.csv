@@ -14,7 +14,7 @@ UI_NEXT_EVENT,Next event
 UI_PAUSE,Pause
 UI_RESUME,Resume
 UI_BACK_TO_GAME,Back to Game
-TRAINING_PROMPT_BRIEFING,Read mission briefing at REC-01
+TRAINING_PROMPT_BRIEFING,Open the reception desk at REC-01
 TRAINING_PROMPT_NAVIGATION,Inspect navigation computer NAV-01
 TRAINING_PROMPT_ENGINEERING,Inspect engineering workstation ENG-01
 TRAINING_PROMPT_CONTROL,Open mission operations at MCC-01
@@ -78,7 +78,7 @@ HELP_TITLE,Help and controls
 HELP_CONTROLS_TITLE,Configured controls
 HELP_MOVEMENT,Move in four directions or diagonally. Diagonal movement is normalized.
 HELP_INTERACTION,Use the interaction key only while a station prompt is visible. Station panels also have documented global shortcuts.
-HELP_PANELS,F1 opens help. F2 opens mission information. F3 opens telemetry. F4 opens the virtual command terminal. Escape closes the active panel or opens the game menu.
+HELP_PANELS,F1 opens help. F2 opens mission information. F3 opens telemetry. F4 opens the virtual command terminal. J opens the Operations Notebook. Escape closes the active panel or opens the game menu.
 HELP_MOUSE,Mouse: click buttons and selectors. Scroll the telemetry panel to review measurements. Text fields accept keyboard input.
 HELP_SCIENCE,The P key pauses or resumes only Python scientific time. The game menu and character controls do not change that clock.
 HELP_MOVE_SHORT,Move
@@ -152,3 +152,4 @@ DESIGN_MISSION_SECTION,Mission overview
 DESIGN_SIMULATION_ACTIONS,Scientific clock
 DESIGN_NAVIGATION_SECTION,Panels and data
 DESIGN_CONTROLS_LABEL,CONTROLS
+CONTROL_OPEN_NOTEBOOK,Operations Notebook

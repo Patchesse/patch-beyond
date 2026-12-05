@@ -16,6 +16,11 @@ other interface remains active.
 
 ## Mission progress
 
+The player begins at MCC-01. The briefing exposes **Start Mission** only while
+the mission is available and **Resume Mission** while it is active. Connecting
+to Python never starts the mission; a repeated start cannot create a second
+session. Completion remains 8/8 until the user chooses an explicit reset.
+
 Mission 00, `mission_00_establishing_contact` version 2, has eight fixed required
 objective IDs. Progress is the number of uniquely completed required IDs over
 that fixed total. The NAV schematic is an optional objective with its own
@@ -23,7 +28,7 @@ counter. Tutorial lessons, station visits, repeated input, and optional work do
 not change the required mission counter. The completed state remains `8/8`
 until the user confirms a reset or a different mission definition is loaded.
 
-The eight objectives cover connecting and acknowledging the briefing, locating
+The eight objectives cover starting Mission 00 from MCC, locating
 COM, opening COM and checking the modeled link, sending a Python-accepted
 telemetry request, processing its outbound events, receiving and inspecting
 the response, interpreting the delivered status, and reviewing the result in
@@ -45,6 +50,15 @@ state changes only when the Python API reports the corresponding command state.
 The navigation view is an educational schematic and does not imply a measured
 trajectory. Unknown, disconnected, or unsupported values remain unknown or are
 identified as unavailable; Godot does not substitute fabricated science.
+
+## Operations Notebook
+
+J opens a local, searchable notebook with Commands, Mission Instructions,
+Tutorial, Stations, and Scientific Concepts categories. Entries can be saved,
+opened, filtered, updated without duplicates, and removed. `ConfigFile`
+persists the notebook locally. It does not alter Python session state or the
+scientific clock. The command reference searches metadata from the supported
+Python registry; the player still types the command into COM manually.
 
 ## Visual system and layout
 

@@ -128,6 +128,45 @@ func _run() -> void:
 	_check(_hud_button(hud, "PauseButton").disabled, "Pause should be disabled while paused")
 	_check(not _hud_button(hud, "ResumeButton").disabled, "Resume should be enabled while paused")
 	_check(_hud_button(hud, "NextEventButton").disabled, "Next Event should be disabled without pending events")
+	var session_before_tutorial := _api_client.session_token
+	mission.training._open_desk("control")
+	var start_mission_button: Button = mission.training.workstation._actions.get_child(0) as Button
+	_check(start_mission_button != null and start_mission_button.text == "Start Mission", "MCC did not offer Start Mission before tutorial preservation check")
+	if start_mission_button != null:
+		start_mission_button.pressed.emit()
+	await process_frame
+	_check(mission.training.guide.mission_status == "active" and mission.training.guide.required_completed() == 1, "The active mission was not initialized before tutorial preservation check")
+	var session_id_before_tutorial: String = mission.training.guide.session_id
+	var progress_before_tutorial: int = mission.training.guide.required_completed()
+	mission.training.open_tutorial_lesson(0)
+	await process_frame
+	_check(mission.training.tutorial_active, "Help could not open an independent tutorial lesson")
+	mission.training._on_tutorial_exit()
+	await process_frame
+	var state_after_tutorial := await _request("read_state")
+	var simulation_after_tutorial: Dictionary = state_after_tutorial.get("payload", {}).get("simulation", {})
+	_check(_api_client.session_token == session_before_tutorial, "Opening or closing a tutorial lesson replaced the active Python session")
+	_check(str(state_after_tutorial.get("payload", {}).get("session_id", "")) == session_id_before_tutorial, "Tutorial review changed the active Python session ID")
+	_check(mission.training.guide.required_completed() == progress_before_tutorial, "Tutorial review changed required mission progress")
+	_check(is_equal_approx(float(simulation_after_tutorial.get("current_time_s", -1.0)), float(initial_state.get("simulation", {}).get("current_time_s", 0.0))), "Tutorial review changed Python scientific time")
+	var notebook_token := _api_client.session_token
+	var notebook_state := initial_state.duplicate(true)
+	_send_key(KEY_J, true)
+	await process_frame
+	_send_key(KEY_J, false)
+	await process_frame
+	_check(mission.notebook.visible and not bool(player.get("_controls_enabled")), "J did not open the Operations Notebook as a gameplay-blocking interface")
+	_check(_api_client.session_token == notebook_token, "Opening the notebook changed the Python session")
+	_send_key(KEY_ESCAPE, true)
+	await process_frame
+	_send_key(KEY_ESCAPE, false)
+	await process_frame
+	var after_notebook_state := await _request("read_state")
+	var after_notebook_simulation: Dictionary = after_notebook_state.get("payload", {}).get("simulation", {})
+	_check(not mission.notebook.visible and bool(player.get("_controls_enabled")), "Closing the notebook did not restore gameplay controls")
+	_check(str(after_notebook_state.get("payload", {}).get("session_id", "")) == str(notebook_state.get("session_id", "")), "Notebook open/close replaced the active Python session")
+	_check(str(after_notebook_simulation.get("status", "")) == str(notebook_state.get("simulation", {}).get("status", "")), "Notebook open/close changed scientific clock status")
+	_check(is_equal_approx(float(after_notebook_simulation.get("current_time_s", -1.0)), float(notebook_state.get("simulation", {}).get("current_time_s", 0.0))), "Notebook open/close advanced scientific time")
 
 	_hud_button(hud, "ResumeButton").pressed.emit()
 	var running_state := await _wait_for_state("running")
@@ -137,6 +176,12 @@ func _run() -> void:
 	var paused_state := await _wait_for_state("paused")
 	_check(not paused_state.is_empty(), "Pause button did not pause the backend clock")
 	_check(not _hud_button(hud, "ResumeButton").disabled, "Resume should enable after pause")
+	var position_during_paused_clock: Vector2 = player.global_position
+	Input.action_press("move_right")
+	for _frame in range(18):
+		await physics_frame
+	Input.action_release("move_right")
+	_check(player.global_position.distance_to(position_during_paused_clock) > 8.0, "Pausing the Python scientific clock also paused Patchesse's movement")
 
 	var scale_spin := hud.find_child("CustomTimeScale", true, false) as SpinBox
 	scale_spin.value = 10_000.0
@@ -181,15 +226,16 @@ func _run() -> void:
 	_check(bool(valid_transition.get("valid", false)), "A supported transition was rejected by the Python catalog")
 	entry.clear()
 	entry.text = "request"
-	terminal.call("_complete_command")
-	_check(entry.text == "request_telemetry", "Tab completion did not use the Python command catalog")
+	var tab := InputEventKey.new()
+	tab.keycode = KEY_TAB
+	tab.physical_keycode = KEY_TAB
+	tab.pressed = true
+	terminal.call("_on_entry_gui_input", tab)
+	_check(entry.text == "request", "The command reference autocompleted a command instead of requiring manual typing")
 	entry.clear()
 	terminal.call("_on_text_submitted", "request_telemetry")
-	terminal.call("_on_text_submitted", "get_state")
 	await _wait_for_terminal_submission(terminal)
-	terminal.call("_navigate_history", -1)
-	_check(entry.text == "request_telemetry", "Command history did not restore the last submitted command")
-	entry.clear()
+	_check(entry.text.is_empty(), "A submitted command was automatically inserted back into the editor")
 	var submitted_state := await _request("read_state")
 	var submitted_commands: Array = submitted_state.get("payload", {}).get("commands", [])
 	_check(submitted_commands.size() == 1, "Terminal did not submit exactly one backend command")
@@ -356,6 +402,7 @@ func _check_shortcuts(
 	_send_key(KEY_F2, false)
 	await process_frame
 	_check(game_menu.visible and game_menu.current_view == "mission", "F2 did not open mission information")
+	_check(game_menu.find_child("MenuAction_notebook", true, false) != null, "Mission Information did not expose the Operations Notebook")
 	game_menu.close_menu()
 	await process_frame
 	_send_key(KEY_F3, true)
@@ -378,6 +425,20 @@ func _check_shortcuts(
 	_send_key(KEY_ESCAPE, false)
 	await process_frame
 	_check(not mission.get_node("UI/CommandTerminal").visible, "Escape did not close the terminal opened with F4")
+	game_menu.open_view("menu")
+	await process_frame
+	var notebook_button := game_menu.find_child("MenuAction_notebook", true, false) as Button
+	_check(notebook_button != null, "The pause/main menu did not expose the Operations Notebook")
+	if notebook_button != null:
+		notebook_button.pressed.emit()
+		await process_frame
+		_check(mission.notebook.visible, "Main menu notebook action did not open the notebook")
+		mission._close_notebook()
+	game_menu.open_view("help")
+	await process_frame
+	var help_notebook_button := game_menu.find_child("MenuAction_notebook", true, false) as Button
+	_check(help_notebook_button != null, "F1 Help did not expose the Operations Notebook")
+	game_menu.close_menu()
 	_check(bool(mission.get_node("Player").get("_controls_enabled")), "Closing shortcut panels did not restore movement")
 
 

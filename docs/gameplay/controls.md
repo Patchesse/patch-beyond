@@ -19,6 +19,7 @@ Input Map; they do not hard-code the displayed keys. Defaults are:
 | Mission information | F2 | Open mission information from the room. |
 | Telemetry | F3 | Open the telemetry dashboard from the room. |
 | Command terminal | F4 | Open the virtual terminal from the room. |
+| Operations Notebook | J | Open or close the searchable local notebook. |
 | Toggle scientific pause | P | Pause/resume the Python simulation clock. Requires an active connection. |
 
 F2–F4 are global panel shortcuts while no panel or menu is open. They do not

@@ -38,6 +38,11 @@ mark a line complete based only on the automated tests.
 
 ## Remaining manual checks
 
+- [ ] Start a fresh local API. Verify that connecting leaves Mission 00 available, then approach MCC-01 and select Start Mission. Reopen MCC and confirm it says Resume Mission without changing session or progress.
+- [ ] During an active mission at 1/8, open and close a lesson through F1, Help, and Main Menu. Confirm Python session ID, mission progress and scientific time remain unchanged.
+- [ ] Open the Operations Notebook with J; search and filter each category, save/open/remove a note, close and reopen it, then restart the game and verify local persistence. Rebind J and restore it to the default.
+- [ ] In COM, search for a supported command, type it into the entry field yourself, and confirm opening/searching the reference neither inserts nor executes it. Submit only with Enter or Send.
+- [ ] Review semantic colors and text contrast on COM/TLM/MCC, station identity labels and destination indicators with physical input. Complete keyboard-only navigation and localization checks.
 - [ ] Inspect all four thresholds with F8 in a development build. Check the
   rendered character while moving behind consoles and while crossing at each
   speed. Exercise a door that begins closing as Patchesse enters its opening.

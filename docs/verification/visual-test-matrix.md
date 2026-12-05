@@ -2,7 +2,7 @@
 
 ## Capturas y layout
 
-La iteración Mission 00 agrega capturas de [Reception](screenshots/training-reception.png),
+La iteración Mission 00 inicia en el briefing MCC-01; la captura [MCC disponible](screenshots/training-mcc-available.png) muestra la opción de inicio explícito. También conserva capturas de
 [puerta cerrada](screenshots/training-door-closed.png), [puerta abierta](screenshots/training-door-open.png),
 [COM](screenshots/training-com.png), [TLM](screenshots/training-telemetry.png),
 [NAV con un enlace activo](screenshots/training-nav-connected.png),
@@ -11,13 +11,16 @@ y [pantalla de finalización 8/8](screenshots/training-complete.png). La
 [estación COM sin conexión](screenshots/communications-workstation-offline.png)
 documenta el estado inicial de esa pantalla.
 El [texto largo de prueba](screenshots/training-long-copy-layout.png) comprueba el ajuste
-del sidebar con contenido extendido. La traducción completa de las nuevas vistas sigue pendiente.
+del sidebar con contenido extendido. El [cuaderno a 1280×720](screenshots/notebook-1280x720.png) también se captura en las cinco resoluciones de la matriz. La traducción completa de las nuevas vistas sigue pendiente.
 
 Ejecutor: `client/godot/tests/visual_capture_test.gd`, Godot
 4.7.2.stable. El script inicia la escena gráfica, guarda PNG y falla si el
 header, sidebar o barra inferior salen del viewport, o si una rejilla del
-sidebar rebasa horizontalmente el área de scroll. Las imágenes se inspeccionan
-visualmente después de cada captura.
+sidebar rebasa horizontalmente el área de scroll. También valida el panel del
+cuaderno en cinco tamaños, la keycap cuadrada de interacción, etiquetas de
+estación, destino MCC, cajas de texto de la visualización y valores alternativos
+de distancia/tiempo. Se revisaron visualmente las capturas de las estaciones y
+el cuaderno.
 
 | Tamaño solicitado | Ventana/captura | Resultado | Evidencia |
 |---|---|---|---|
@@ -38,6 +41,8 @@ capturó COM con estado Python real y **Next Event**, además de TLM con valor,
 unidad, procedencia, versión del modelo y hora de recepción visibles sin
 desplazar el paquete.
 
+El cuaderno se capturó en las cinco resoluciones de ventana: [1280×720](screenshots/notebook-1280x720.png), [1366×768](screenshots/notebook-1366x768.png), [1600×900](screenshots/notebook-1600x900.png), [1920×1080](screenshots/notebook-1920x1080.png) y [2560×1440](screenshots/notebook-2560x1440.png).
+
 Capturas complementarias a 1280 × 720:
 
 - [Prompt real de la estación](screenshots/interaction-prompt.png)
@@ -47,13 +52,15 @@ Capturas complementarias a 1280 × 720:
 - [Terminal desconectada](screenshots/command-terminal-disconnected.png) y
   [telemetría sin datos](screenshots/telemetry-empty.png)
 - [Confirmación de reinicio](screenshots/reset-confirmation.png)
+- [Briefing MCC disponible](screenshots/training-mcc-available.png) y [cuaderno](screenshots/notebook-1280x720.png)
 - [COM conectado y comando en tránsito](screenshots/training-command.png),
   [telemetría recibida](screenshots/training-telemetry.png) y [misión completa](screenshots/training-complete.png)
 
 La captura de HUD conectado se produce solo si el ejecutor encuentra una API
-local nueva en `127.0.0.1:8765`. Las capturas de terminal y telemetría vacías
-son deliberadas para comprobar su estado sin datos; la integración de API con
-valores reales se valida aparte mediante la prueba funcional.
+local nueva en el puerto indicado por `PATCH_BEYOND_API_PORT`. Las capturas de
+terminal y telemetría vacías son deliberadas para comprobar su estado sin
+datos; la integración de API con valores reales se valida aparte mediante la
+prueba funcional.
 
 ## Observaciones
 
@@ -71,8 +78,10 @@ valores reales se valida aparte mediante la prueba funcional.
   desplaza en lugar de solaparse.
 - El estado de propagación COM cabe en una línea junto al esquema del vehículo;
   TLM mantiene visible la unidad y la procedencia del último paquete.
-- La prueba gráfica pasó aunque Godot no pudo escribir el log ni la caché de
-  shaders del perfil aislado; este aviso no impidió generar ni revisar PNG.
+- La keycap de interacción mantiene proporción cuadrada y la prueba verifica
+  que el marcador MCC no tape el nombre de estación.
+- Se verificó que los textos de Tierra, vehículo y estado no se solapan, y que
+  distancia/ida/procesamiento cambian con valores de prueba alternativos.
 
 ## Pendiente de validación manual
 

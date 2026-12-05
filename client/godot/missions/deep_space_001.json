@@ -3,28 +3,25 @@
   "id": "mission_00_establishing_contact",
   "title": "Mission 00 — Establishing Contact",
   "description": "Establish a modeled link with the fictional training spacecraft and interpret its simulated engineering telemetry.",
-  "context": "This exercise uses a configured one-light-second training link. It does not model a real spacecraft trajectory or present-day position.",
+  "context": "This exercise uses a virtual training link whose distance and signal timing come from the local Python model. It does not model a real spacecraft trajectory or present-day position.",
   "primary": "Send a supported command, receive the response, and review the spacecraft condition.",
   "required_objectives": [
     {
-      "id": "mission-control",
+      "id": "mission-start",
       "order": 1,
-      "objective": "Enter Mission Control",
-      "events": ["session", "briefing"],
-      "room": "Reception",
-      "station": "REC-01 · Access desk",
-      "action": "Connect to the local simulator, then acknowledge the short briefing.",
+      "objective": "Start the mission at Mission Control",
+      "events": ["mission_start"],
+      "room": "Mission Control",
+      "station": "MCC-01",
+      "action": "Review the briefing at MCC-01, then select Start Mission.",
       "actions": {
-        "session": "Select Connect to API.",
-        "briefing": "Read the briefing and select Acknowledge briefing."
+        "mission_start": "Read the mission briefing and select Start Mission."
       },
       "expected_by_event": {
-        "session": "Python confirms a new paused simulation session.",
-        "briefing": "The purpose of this fictional training mission is clear."
+        "mission_start": "The active Python session is attached to this mission and progress begins at 1/8."
       },
       "station_by_event": {
-        "session": "Access desk",
-        "briefing": "REC-01"
+        "mission_start": "MCC-01"
       }
     },
     {
@@ -65,7 +62,7 @@
       },
       "expected_by_event": {
         "com_open": "The link monitor, spacecraft schematic, and command entry appear.",
-        "link_read": "The model reports 1 s one way, 0.25 s processing, and 2.25 s round trip."
+        "link_read": "Python reports the configured distance, calculated one-way light time, processing delay, and round-trip time."
       },
       "station_by_event": {
         "com_open": "COM-01",
@@ -111,8 +108,8 @@
       },
       "expected_by_event": {
         "departure": "Python confirms the command ID and scheduled arrival time.",
-        "arrival": "The outbound leg takes 1 s of virtual time.",
-        "processing": "Python reports that command processing has finished after 0.25 s."
+        "arrival": "The outbound leg completes after the model-calculated one-way virtual time.",
+        "processing": "Python reports when the configured command-processing delay has elapsed."
       },
       "station_by_event": {
         "departure": "COM-01",
@@ -133,7 +130,7 @@
         "telemetry": "Open TLM-01 and review the packet from Python."
       },
       "expected_by_event": {
-        "response": "The response arrives after 2.25 s of modeled round-trip time.",
+        "response": "Python completes the response after the modeled outbound, processing, and return delays.",
         "telemetry": "The dashboard shows the delivered measurements, units, timestamp, and provenance."
       },
       "station_by_event": {

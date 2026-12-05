@@ -41,21 +41,19 @@ script = ExtResource("10_door")
 
 [node name="ComputerStation" parent="." instance=ExtResource("4_station")]
 position = Vector2(480, 326)
-show_name_label = false
 station_id = "terminal"
-title_key = "UI_STATION_COMPUTER"
+title_key = "COM-01 · Communications"
 interaction_offset = Vector2(0, 26)
 
 [node name="TelemetryStation" parent="." instance=ExtResource("4_station")]
 position = Vector2(820, 112)
 station_id = "telemetry"
-title_key = "UI_STATION_TELEMETRY"
+title_key = "TLM-01 · Telemetry"
 
 [node name="Reception" parent="." instance=ExtResource("4_station")]
 position = Vector2(321, 630)
 station_id = "reception"
 title_key = "REC-01 · Reception"
-show_name_label = false
 interaction_offset = Vector2(0, 20)
 
 [node name="MissionDesk" parent="." instance=ExtResource("4_station")]
@@ -73,11 +71,10 @@ interaction_offset = Vector2(40, 0)
 position = Vector2(730, 610)
 station_id = "engineering"
 title_key = "ENG-01 · Engineering"
-show_name_label = false
 interaction_offset = Vector2(0, 24)
 
 [node name="Player" parent="." instance=ExtResource("3_player")]
-position = Vector2(343, 665)
+position = Vector2(214, 470)
 
 [node name="UI" type="CanvasLayer" parent="."]
 

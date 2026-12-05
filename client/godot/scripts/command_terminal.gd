@@ -14,8 +14,6 @@ signal clock_action_requested(action: String, factor: float)
 var _last_command_state: Dictionary = {}
 var _command_catalog: Array[Dictionary] = []
 var _catalog_by_name: Dictionary = {}
-var _command_history: Array[String] = []
-var _history_index := -1
 var _submission_pending := false
 var _training_monitors: HBoxContainer
 var _link_monitor: Label
@@ -24,15 +22,13 @@ var _spacecraft_visualization: Control
 var _guide_monitor: Label
 var _acknowledge: Button
 var _next_event: Button
-var _insert: Button
-var _suggestion := ""
 var _pause: Button
 var _resume: Button
 var _scale: OptionButton
 var _catalog_column: VBoxContainer
 var _command_selector: OptionButton
 var _reference_details: Button
-var _insert_selected: Button
+var _catalog_search: LineEdit
 var _selected_command := ""
 var _details_expanded := false
 var _history_toggle: Button
@@ -104,7 +100,6 @@ func _build_training_monitors() -> void:
 		clock_action_requested.emit("scale", float(_scale.get_item_metadata(index)))
 	)
 	ops.add_child(_scale)
-	_insert = _add_operation_button(ops, "Insert objective command", _insert_command)
 	_training_monitors.hide()
 
 
@@ -138,14 +133,6 @@ func _add_operation_button(parent: Control, label: String, action: Callable) -> 
 	return button
 
 
-func _insert_command() -> void:
-	if _insert.disabled:
-		return
-	_entry.text = _suggestion
-	_entry.caret_column = _entry.text.length()
-	_entry.grab_focus()
-
-
 func _add_monitor(title: String) -> Label:
 	var surface := PanelContainer.new()
 	surface.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -168,15 +155,13 @@ func _add_monitor(title: String) -> Label:
 	return content
 
 
-func update_training(state: Dictionary, instructions: String, at_com: bool, suggestion: String) -> void:
+func update_training(state: Dictionary, instructions: String, at_com: bool) -> void:
 	_training_monitors.visible = at_com
 	$Panel/Margin/Column/Title.text = "COM-01 · Communications" if at_com else tr("UI_TERMINAL")
 	if not at_com:
 		return
 	var link: Dictionary = state.get("link", {})
 	var simulation: Dictionary = state.get("simulation", {})
-	_suggestion = suggestion
-	_insert.disabled = suggestion.is_empty() or not _catalog_by_name.has(suggestion) or _submission_pending
 	_acknowledge.disabled = link.is_empty()
 	_next_event.disabled = int(simulation.get("pending_event_count", 0)) == 0
 	_pause.disabled = simulation.get("status") != "running"
@@ -192,8 +177,8 @@ func update_training(state: Dictionary, instructions: String, at_com: bool, sugg
 	_signal_monitor.text = "No command response yet."
 	if link.is_empty():
 		return
-	_link_monitor.text = "%s ↔ %s\nConnected to local Python model\n%.3f km configured distance\n%.3f s one way · %.3f s expected round trip" % [
-		link["ground_station"], link["target"], link["distance_km"], link["one_way_s"], link["round_trip_s"],
+	_link_monitor.text = "%s ↔ %s\nConnected to local Python model\n%.3f km configured distance\n%.3f s one way · %.3f s processing · %.3f s expected round trip" % [
+		link["ground_station"], link["target"], link["distance_km"], link["one_way_s"], link["processing_s"], link["round_trip_s"],
 	]
 	var commands: Array = state.get("commands", [])
 	if not commands.is_empty() and commands.back() is Dictionary:
@@ -217,8 +202,6 @@ func focus_entry() -> void:
 
 func begin_session() -> void:
 	_last_command_state.clear()
-	_command_history.clear()
-	_history_index = -1
 	_transcript.clear()
 	_transcript.append_text(tr("UI_TERMINAL_NOTICE"))
 	_submission_pending = false
@@ -261,6 +244,11 @@ func _build_command_reference() -> void:
 	_command_selector.name = "SupportedCommandSelector"
 	_command_selector.item_selected.connect(_on_catalog_command_selected)
 	_catalog_column.add_child(_command_selector)
+	_catalog_search = LineEdit.new()
+	_catalog_search.name = "CommandReferenceSearch"
+	_catalog_search.placeholder_text = "Search supported commands"
+	_catalog_search.text_changed.connect(func(_value: String) -> void: _show_catalog_help())
+	_catalog_column.add_child(_catalog_search)
 	_reference_details = Button.new()
 	_reference_details.name = "CommandDetailsToggle"
 	_reference_details.text = "Show command details"
@@ -270,12 +258,6 @@ func _build_command_reference() -> void:
 		_show_catalog_help()
 	)
 	_catalog_column.add_child(_reference_details)
-	_insert_selected = Button.new()
-	_insert_selected.name = "InsertSelectedCommand"
-	_insert_selected.text = "Insert command"
-	_insert_selected.custom_minimum_size.y = 34
-	_insert_selected.pressed.connect(_insert_selected_command)
-	_catalog_column.add_child(_insert_selected)
 	_help.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_catalog_column.add_child(_help)
@@ -287,16 +269,6 @@ func _on_catalog_command_selected(index: int) -> void:
 	_selected_command = str(_command_selector.get_item_metadata(index))
 	_details_expanded = false
 	_show_catalog_help()
-
-
-func _insert_selected_command() -> void:
-	if not _catalog_by_name.has(_selected_command):
-		return
-	var definition: Dictionary = _catalog_by_name[_selected_command]
-	var example := str(definition.get("valid_example", _selected_command))
-	_entry.text = example if not example.is_empty() else _selected_command
-	_entry.caret_column = _entry.text.length()
-	_entry.grab_focus()
 
 
 func show_feedback(message: String) -> void:
@@ -355,8 +327,6 @@ func _on_text_submitted(raw_text: String) -> void:
 	if not bool(result.get("valid", false)):
 		show_feedback(str(result.get("error", tr("UI_TERMINAL_UNKNOWN"))))
 		return
-	_command_history.append(input)
-	_history_index = _command_history.size()
 	var command_type := str(result["command_type"])
 	var parameters: Dictionary = result["parameters"]
 	command_submitted.emit(command_type, parameters)
@@ -398,39 +368,8 @@ func _parse_command(input: String) -> Dictionary:
 func _on_entry_gui_input(event: InputEvent) -> void:
 	if not event is InputEventKey or not event.pressed or event.echo:
 		return
-	if event.keycode == KEY_TAB:
-		_complete_command()
+	if event.keycode in [KEY_UP, KEY_DOWN]:
 		_entry.accept_event()
-	elif event.keycode == KEY_UP:
-		_navigate_history(-1)
-		_entry.accept_event()
-	elif event.keycode == KEY_DOWN:
-		_navigate_history(1)
-		_entry.accept_event()
-
-
-func _complete_command() -> void:
-	var prefix := _entry.text.strip_edges()
-	var matches: Array[String] = []
-	for command in _catalog_by_name:
-		if str(command).begins_with(prefix):
-			matches.append(str(command))
-	if matches.size() == 1:
-		var definition: Dictionary = _catalog_by_name[matches[0]]
-		_entry.text = matches[0]
-		if not (definition.get("required_parameters", []) as Array).is_empty():
-			_entry.text += " "
-		_entry.caret_column = _entry.text.length()
-	elif matches.size() > 1:
-		show_feedback("%s: %s" % [tr("UI_TERMINAL_MATCHES"), ", ".join(PackedStringArray(matches))])
-
-
-func _navigate_history(direction: int) -> void:
-	if _command_history.is_empty():
-		return
-	_history_index = clampi(_history_index + direction, 0, _command_history.size())
-	_entry.text = "" if _history_index == _command_history.size() else _command_history[_history_index]
-	_entry.caret_column = _entry.text.length()
 
 
 func _show_catalog_help() -> void:
@@ -439,21 +378,35 @@ func _show_catalog_help() -> void:
 		if is_instance_valid(_command_selector):
 			_command_selector.disabled = true
 			_command_selector.clear()
-			_insert_selected.disabled = true
 			_reference_details.hide()
 		return
 	if not is_instance_valid(_command_selector):
 		return
-	_command_selector.disabled = false
-	_command_selector.clear()
+	var query := _catalog_search.text.strip_edges().to_lower() if is_instance_valid(_catalog_search) else ""
+	var filtered: Array[Dictionary] = []
 	for definition in _command_catalog:
+		var searchable := JSON.stringify(definition).to_lower()
+		if query.is_empty() or searchable.contains(query):
+			filtered.append(definition)
+	_command_selector.clear()
+	if filtered.is_empty():
+		_command_selector.disabled = true
+		_help.text = "No supported commands match this search."
+		_reference_details.hide()
+		return
+	_command_selector.disabled = false
+	for definition in filtered:
 		var command_name := str(definition.get("command_type", ""))
 		_command_selector.add_item(command_name)
 		_command_selector.set_item_metadata(_command_selector.item_count - 1, command_name)
 		if command_name == _selected_command:
 			_command_selector.select(_command_selector.item_count - 1)
-	if not _catalog_by_name.has(_selected_command) and not _command_catalog.is_empty():
-		_selected_command = str(_command_catalog[0].get("command_type", ""))
+	var selected_is_visible := false
+	for definition in filtered:
+		if str(definition.get("command_type", "")) == _selected_command:
+			selected_is_visible = true
+	if not selected_is_visible:
+		_selected_command = str(filtered[0].get("command_type", ""))
 		_command_selector.select(0)
 	if not _catalog_by_name.has(_selected_command):
 		return
@@ -472,7 +425,6 @@ func _show_catalog_help() -> void:
 	_help.text = "\n\n".join(lines)
 	_reference_details.visible = true
 	_reference_details.text = "Hide command details" if _details_expanded else "Show command details"
-	_insert_selected.disabled = _submission_pending
 
 
 func _format_parameters(value: Variant) -> String:

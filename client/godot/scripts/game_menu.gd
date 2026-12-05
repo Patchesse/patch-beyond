@@ -248,6 +248,7 @@ func _build_main_menu() -> void:
 	_add_action_button(tr("MENU_CONTROLS"), "controls")
 	_add_action_button(tr("MENU_SETTINGS"), "settings")
 	_add_action_button(tr("MENU_MISSION_INFO"), "mission")
+	_add_action_button("Operations Notebook", "notebook")
 	_add_action_button("Tutorial", "tutorial")
 	_add_action_button(tr("MENU_HELP"), "help")
 	_add_action_button(tr("MENU_TERMINAL"), "terminal")
@@ -265,6 +266,8 @@ func _build_help() -> void:
 	_add_help_category("Scientific commands", tr("HELP_SCIENCE"))
 	_add_help_category("Simulation time", "Pause, Resume, and Next Event control the Python virtual clock. They do not pause Patchesse's movement.")
 	_add_help_category("Mission objectives", "The sidebar shows the current required objective. Mission Details lists completed, current, and optional objectives separately.")
+	_add_help_category("Operations Notebook", "Press J to open your saved, searchable reference notes. You can also open it from the main menu or Mission Information.")
+	_add_action_button("Open Operations Notebook", "notebook")
 	_add_action_button("Start or replay tutorial", "tutorial")
 	var lesson_row := HBoxContainer.new()
 	_content.add_child(lesson_row)
@@ -345,12 +348,13 @@ func _build_mission_info() -> void:
 	if not _mission_details.is_empty():
 		_add_label(_mission_details)
 	else:
-		_add_label("Mission objectives will appear after the local simulator starts.")
+		_add_label("Go to MCC-01, review the briefing, and select Start Mission. Connecting to Python alone does not start the mission.")
 	var simulation: Dictionary = _mission_state.get("simulation", {})
 	var spacecraft: Dictionary = _mission_state.get("spacecraft", {})
 	_add_label("Session: %s · Clock: %s" % [str(_mission_state.get("session_id", "not started")), str(simulation.get("status", "paused"))])
 	_add_label("Virtual time: %.3f s · Spacecraft status: %s" % [float(simulation.get("current_time_s", 0.0)), str(spacecraft.get("operational_status", "Unavailable"))])
 	_add_label("Optional objectives: %d/%d · %s" % [int(_mission_summary.get("optional_completed", 0)), int(_mission_summary.get("optional_total", 0)), str(_mission_summary.get("mission_status", "not started"))])
+	_add_action_button("Open Operations Notebook", "notebook")
 	_add_action_button(tr("MENU_BACK"), "menu")
 
 
@@ -417,7 +421,7 @@ func _on_menu_action(action: String) -> void:
 			close_menu()
 		"menu", "controls", "settings", "mission", "help", "mission_complete":
 			open_view(action)
-		"tutorial", "review_results":
+		"tutorial", "review_results", "notebook":
 			action_requested.emit(action)
 		"tutorial_lesson":
 			action_requested.emit("tutorial_lesson:%d" % _tutorial_lesson_index)

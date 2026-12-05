@@ -65,6 +65,20 @@ func _run() -> void:
 			await process_frame
 		_check_layout(hud, size)
 		await _capture("main-windowed-%dx%d" % [size.x, size.y])
+	mission._open_notebook()
+	var notebook_panel := mission.notebook.find_child("OperationsNotebookPanel", true, false) as Control
+	for size in WINDOWED_SIZES:
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+		DisplayServer.window_set_size(size)
+		for _frame in range(3):
+			await process_frame
+		var rect := notebook_panel.get_global_rect()
+		var viewport := mission.get_viewport_rect().size
+		if rect.position.x < -2.0 or rect.position.y < -2.0 or rect.end.x > viewport.x + 2.0 or rect.end.y > viewport.y + 2.0:
+			push_error("Operations Notebook panel is outside the viewport at %s: %s" % [size, rect])
+			_failed = true
+		await _capture("notebook-%dx%d" % [size.x, size.y])
+	mission._close_notebook()
 	DisplayServer.window_set_size(WINDOWED_SIZES[0])
 	for _frame in range(3):
 		await process_frame
@@ -90,8 +104,23 @@ func _run() -> void:
 		_failed = true
 	var terminal_station := mission.get_node("ComputerStation") as MissionStation
 	var station_label := terminal_station.get_node("NameLabel") as Label
-	if station_label.visible:
-		push_error("Operations-console label should not overlap Patchesse at interaction range")
+	if not station_label.visible:
+		push_error("COM-01 is missing its canonical station sign")
+		_failed = true
+	var canonical_station_ids := {
+		"Reception": "REC-01", "MissionDesk": "MCC-01", "ComputerStation": "COM-01",
+		"NavigationDesk": "NAV-01", "TelemetryStation": "TLM-01", "EngineeringDesk": "ENG-01",
+	}
+	for station_name in canonical_station_ids:
+		var station := mission.get_node(str(station_name)) as MissionStation
+		var label := station.get_node("NameLabel") as Label
+		if not label.visible or not label.text.begins_with(str(canonical_station_ids[station_name])):
+			push_error("%s is missing its canonical visible station identity: %s" % [station_name, label.text])
+			_failed = true
+	var destination_marker: Label = mission.training.get("_marker")
+	var mission_control_label := mission.get_node("MissionDesk/NameLabel") as Label
+	if destination_marker.visible and destination_marker.get_global_rect().intersects(mission_control_label.get_global_rect()):
+		push_error("Current MCC destination indicator overlaps the station sign")
 		_failed = true
 	var player := mission.get_node("Player") as Node2D
 	player.global_position = Vector2(480.0, 362.0)
@@ -101,6 +130,12 @@ func _run() -> void:
 	if prompt == null or prompt.text.is_empty():
 		push_error("Could not show the real station proximity prompt")
 		_failed = true
+	else:
+		var keycap := prompt.get_parent().get_child(0) as Control
+		var keycap_rect := keycap.get_global_rect()
+		if absf(keycap_rect.size.x - keycap_rect.size.y) > 1.0 or keycap_rect.size.x < 32.0 or keycap_rect.size.x > 36.0:
+			push_error("Interaction keycap is not a 32–36 px square: %s" % keycap_rect.size)
+			_failed = true
 	await _capture("interaction-prompt")
 	player.global_position = Vector2(480.0, 430.0)
 	for _frame in range(3):
@@ -135,22 +170,59 @@ func _run() -> void:
 		if visual_heading.get_global_rect().intersects(visual_content.get_global_rect()):
 			push_error("%s visualization heading overlaps the graphic" % desk)
 			_failed = true
+		if desk != "navigation":
+			var earth_label: Label = visual_content.get("_earth_label")
+			var phase_label: Label = visual_content.get("_phase_label")
+			var probe_label: Label = visual_content.get("_spacecraft_label")
+			if earth_label.get_global_rect().intersects(phase_label.get_global_rect()):
+				push_error("%s Earth label overlaps the operational response status" % desk)
+				_failed = true
+			if probe_label.get_global_rect().intersects(phase_label.get_global_rect()):
+				push_error("%s probe identifier overlaps the operational response status" % desk)
+				_failed = true
 		await _capture("workstation-" + desk)
 		mission._close_station_panel()
 	var terminal := mission.get_node("UI/CommandTerminal") as VirtualCommandTerminal
 	terminal.visible = true
-	terminal.update_training({}, "Connect the local Python simulator to read the modeled link.", true, "")
+	var alternate_link := {
+		"ground_station": "SIM-EARTH-001", "target": "SIM-SPACECRAFT-001",
+		"distance_km": 432100.0, "one_way_s": 1.445, "processing_s": 0.375, "round_trip_s": 3.265,
+	}
+	var alternate_state := {
+		"link": alternate_link, "simulation": {"status": "paused", "pending_event_count": 0, "time_scale": 1.0},
+		"spacecraft": {"operational_status": "nominal"}, "commands": [],
+	}
+	terminal.update_training(alternate_state, "Connect the local Python simulator to read the modeled link.", true)
 	await process_frame
 	var signal_status: Label = terminal.get("_signal_monitor")
 	var spacecraft_status: Control = terminal.get("_spacecraft_visualization")
+	var link_monitor: Label = terminal.get("_link_monitor")
+	for expected_value in ["432100.000 km", "1.445 s one way", "0.375 s processing", "3.265 s expected round trip"]:
+		if not link_monitor.text.contains(expected_value):
+			push_error("COM link monitor did not render the Python-provided timing value %s: %s" % [expected_value, link_monitor.text])
+			_failed = true
+	mission.training.guide.connected = true
+	mission.training._state = alternate_state
+	var alternate_nav: String = mission.training._desk_details("navigation")
+	for expected_value in ["432100.000 km", "1.445 s", "0.375 s", "3.265 s"]:
+		if not alternate_nav.contains(expected_value):
+			push_error("NAV details did not render the Python-provided value %s: %s" % [expected_value, alternate_nav])
+			_failed = true
+	mission.training.guide.connected = false
+	mission.training._state = {}
 	if signal_status.get_parent() != spacecraft_status.get_parent():
 		push_error("COM signal status and spacecraft visualization do not share the signal monitor layout")
 		_failed = true
 	if signal_status.get_global_rect().intersects(spacecraft_status.get_global_rect()):
 		push_error("COM signal status overlaps the spacecraft visualization")
 		_failed = true
+	var earth_label: Label = spacecraft_status.get("_earth_label")
+	var phase_label: Label = spacecraft_status.get("_phase_label")
+	if earth_label.get_global_rect().intersects(phase_label.get_global_rect()):
+		push_error("COM Earth label overlaps the response status")
+		_failed = true
 	await _capture("communications-workstation-offline")
-	terminal.update_training({}, "", false, "")
+	terminal.update_training({}, "", false)
 	await process_frame
 	await _capture("command-terminal-disconnected")
 	terminal.visible = false

@@ -84,3 +84,92 @@ Las instrucciones de ejecución están en el README. Cada prueba integrada debe
 usar una API local recién iniciada y el mismo puerto configurado en Godot.
 `mission_progress_test.gd` no requiere API. Ejecuta `visual_capture_test.gd` y
 Mission 00 en modo gráfico si necesitas regenerar PNG.
+
+## Addendum — 4 de diciembre de 2026: inicio explícito, guía y cuaderno
+
+### Estado del repositorio
+
+Se continuó en `codex/phase-b-movement-fix`, alineada con `origin`; el árbol
+ya contenía trabajo Phase B local y sin commit. Se conservaron esos cambios.
+La iteración actual añade cambios locales; no se hizo commit, merge ni push.
+La ERS-001 v0.6 no está en el checkout y el adjunto de esta iteración contiene
+texto, no las imágenes de referencia mencionadas.
+
+### Causas raíz confirmadas
+
+- Mission 00 no tenía un inicio de misión separado de la conexión a Python.
+  El estado del controlador no distinguía de forma clara `available` y
+  `active`, y el acceso a MCC no era el punto de inicio físico del jugador.
+  Ahora la sesión deja la misión disponible y Start Mission en MCC inicia
+  una sola instancia; Resume conserva la sesión y los IDs completados.
+- El total de objetivos podía depender de evidencia por evento y repetición.
+  El controlador ahora usa ocho IDs obligatorios únicos y un denominador fijo;
+  la lección/tutorial y NAV permanecen fuera del contador requerido.
+- La recomendación de comando podía autollenar la entrada, incluido desde la
+  ayuda de misión. Eso no cumple el requisito de escritura manual. Se retiraron
+  los botones de inserción y Tab/autocomplete; la referencia ahora se filtra
+  desde los metadatos del catálogo Python y nunca ejecuta ni inserta texto.
+- El cuaderno de operaciones no existía. Se añadió como componente Godot
+  separado, con categorías y persistencia local ConfigFile.
+- El indicador de destino MCC intersectaba el rótulo de estación. La captura
+  reveló el solapamiento; se subió el marcador y la prueba visual ahora falla
+  si vuelve a tocar la caja del rótulo.
+- El inicio en Reception quedaba al otro lado del acceso COM restringido
+  respecto del briefing de MCC. El jugador ahora aparece junto a MCC; la puerta
+  y las colisiones se conservan y el recorrido de prueba cruza el umbral real.
+
+### Matriz de aceptación
+
+| Elementos | Estado actual | Evidencia |
+|---|---|---|
+| PB-UX-001 totales estables; PB-UX-002 duplicados | Automáticamente verificados | `mission_progress_test.gd`, recorrido 8/8 |
+| PB-UX-003 final claro | Automática y gráficamente verificado | prueba guiada, captura `training-complete.png` |
+| PB-UX-004 exceso de información | Gráficamente verificado en vistas cubiertas | capturas de estaciones y jerarquía de briefing MCC |
+| PB-UX-005 visualización de nave | Gráficamente verificado | COM y `workstation-control.png` |
+| PB-UX-006 bordes/solapamientos | Automática y gráficamente verificado | rectángulos de textos, prompt, rótulo MCC y capturas |
+| PB-UX-007 color semántico | Aplicado; aceptación manual pendiente | tema/capturas; falta revisar contraste y significado con el desarrollador |
+| PB-UX-008 jerarquía de Mission Guide | Gráficamente verificado | capturas en 5 tamaños; una acción inmediata en la guía |
+| PB-UX-009 hint contextual | Automática y gráficamente verificado | `movement_smoke_test.gd`, `visual_capture_test.gd` |
+| PB-UX-010 tutorial por acciones reales | Automáticamente verificado | `phase_b_functional_test.gd` con movimiento, sprint, crouch y jump |
+| PB-UX-011 acceso por F1 | Automáticamente verificado | `phase_b_functional_test.gd` |
+| PB-UX-012 tutorial separado de misión | Automáticamente verificado | `mission_progress_test.gd`, prueba funcional |
+| PB-UX-013 replay conserva sesión activa | Automáticamente verificado con misión 1/8 | `phase_b_functional_test.gd`: token/ID, progreso y reloj preservados |
+| Siete aceptaciones previas | Regresión automatizada/gráfica aplicable pasada; aceptación manual no reclamada | pruebas funcionales, guiada y capturas |
+
+Fallidos: ninguno en la pasada final (el solapamiento MCC detectado durante la
+primera captura gráfica quedó corregido y la matriz volvió a pasar). Pendientes
+del desarrollador: colores/contraste, teclado y ratón físicos, lector de pantalla,
+localización completa y aprobación artística. Bloqueado: comparación pixel a
+pixel con las referencias, porque el adjunto traía texto y no imágenes; la ERS-001
+v0.6 también sigue fuera del checkout. No se declara aceptación manual total.
+
+### Cambios y verificaciones
+
+Se modificaron scripts/controladores y escenas de Godot para lifecycle, MCC,
+señalización, keycap cuadrada, guías, visualización COM y referencia manual;
+se agregó `operations_notebook.gd`. También se actualizaron misión JSON, locale,
+pruebas Godot, matrices/manuales y capturas. No se modificó código del motor
+científico ni del API Python.
+
+Verificación final ejecutada:
+
+- Godot 4.7.2: importación headless y escena principal `--quit-after 120`, PASS.
+- `movement_smoke_test.gd`, `mission_progress_test.gd`,
+  `operations_notebook_test.gd`, `phase_b_functional_test.gd` y
+  `guided_mission_test.gd`: PASS; la integración usó procesos Python nuevos
+  en loopback. La prueba funcional confirma replay tutorial durante una misión
+  activa en 1/8.
+- `visual_capture_test.gd`: PASS; cinco tamaños para la pantalla y el cuaderno,
+  fullscreen disponible, keycap/destino/estación y cajas de texto sin overlap.
+  Capturas seleccionadas se revisaron visualmente.
+- `python -m pytest -q`: 90 passed. `pip check`, Ruff format/lint, `mypy src`
+  y `python -m patch_beyond`: PASS; demo termina en 2.25 s.
+- El primer `pytest` sin acceso de red local falló en 13 pruebas de loopback;
+  la repetición con permiso de sockets locales pasó las 90. La importación de
+  Godot también se repitió con permiso de escritura y terminó sin error.
+
+La lista de pasos físicos todavía pendientes está en
+[`manual-gameplay-checklist.md`](../verification/manual-gameplay-checklist.md).
+Para comenzar: inicia la API con `python -m patch_beyond.api --port 8765`,
+abre Godot desde la raíz del repositorio con `--path client/godot`, acércate a
+MCC-01 y elige **Start Mission**. Para ayuda usa F1 y para notas usa J.

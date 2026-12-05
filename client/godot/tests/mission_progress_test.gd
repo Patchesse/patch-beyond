@@ -16,12 +16,13 @@ func _run() -> void:
 	_expect(guide.required_objective_ids.size() == guide.required_objective_ids.duplicate().size(), "Required objective identifiers are not unique")
 	_expect(guide.optional_total() == 1, "Optional objectives need a separate denominator")
 	guide.reset_session("session-a")
-	_expect(guide.current_event() == "briefing", "A new session should record session evidence once and show the briefing action")
-	_expect(not guide.record("approach_door"), "Out-of-order exploration evidence advanced the mission")
-	_expect(guide.record("briefing"), "Briefing acknowledgement did not register")
-	_expect(guide.required_completed() == 1, "The first stable objective did not complete")
-	_expect(not guide.record("briefing"), "Duplicate briefing evidence should be ignored")
-	_expect(guide.required_completed() == 1, "Duplicate evidence changed the objective counter")
+	_expect(guide.current_event() == "mission_start", "A new Python session should leave the mission available at the MCC")
+	_expect(guide.mission_status == "available" and guide.required_completed() == 0, "Connecting to Python started the mission without MCC confirmation")
+	_expect(not guide.start_mission(), "The mission started without a confirmed Python connection")
+	guide.connected = true
+	_expect(guide.start_mission(), "MCC Start Mission did not begin the active mission")
+	_expect(guide.required_completed() == 1 and guide.current_event() == "approach_door", "Starting the mission did not register its first objective exactly once")
+	_expect(not guide.record("link_read"), "Out-of-order exploration evidence advanced the mission")
 	for event in ["approach_door", "door_open", "com_near", "com_open", "link_read"]:
 		_expect(guide.record(event), "Expected exploration evidence was not accepted: %s" % event)
 	_expect(guide.required_completed() == 3, "Grouped exploration steps should complete two objectives, not inflate the count")
@@ -59,8 +60,8 @@ func _run() -> void:
 	_expect(guide.required_completed() == 8 and guide.optional_completed() == 1, "Optional completion changed the required counter")
 
 	guide.reset_session("session-b")
-	_expect(guide.required_completed() == 0 and guide.current_event() == "briefing", "Session reset did not restore valid Mission 00 progress")
-	_expect(guide.mission_status == "active", "A reset mission retained its completed status")
+	_expect(guide.required_completed() == 0 and guide.current_event() == "mission_start", "Session reset did not restore the available Mission 00 state")
+	_expect(guide.mission_status == "available", "A reset mission started without user confirmation")
 	guide.set_definition({
 		"version": 1,
 		"id": "mission_01_test",
@@ -71,7 +72,9 @@ func _run() -> void:
 	_expect(guide.mission_id == "mission_01_test" and guide.required_total() == 1, "A subsequent mission did not receive its own definition and denominator")
 	_expect(guide.required_completed() == 0 and guide.mission_status == "not_started", "A subsequent mission inherited completed progress")
 	guide.reset_session("session-c")
-	_expect(guide.record("start") and guide.required_completed() == 1, "The new mission did not track its independent objective")
+	_expect(guide.mission_status == "available" and not guide.record("start"), "A new mission advanced before explicit start")
+	_expect(guide.start_mission() and guide.required_completed() == 0, "The new mission did not enter its active state")
+	_expect(guide.record("start") and guide.required_completed() == 1, "The new mission did not track its independent objective after start")
 
 	var tutorial = TRAINING.new()
 	tutorial.tutorial_active = true

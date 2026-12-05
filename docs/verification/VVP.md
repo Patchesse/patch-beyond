@@ -80,19 +80,20 @@ final verification pass).
 
 | Check | Command / evidence | Result and scope |
 |---|---|---|
-| Project import and translation import | `Godot_v4.7.2-stable_win64_console.exe --headless --path client/godot --editor --quit` | Exit 0; scripts/classes scanned and `en.csv` imported. Godot could not create its editor config/log/cache directories in the isolated profile, but no project or GDScript load failure occurred. |
-| Main scene startup | `Godot_v4.7.2-stable_win64_console.exe --headless --path client/godot --quit-after 8` | Exit 0 after the final code pass. This does not verify physical display output. |
+| Project import and translation import | `Godot_v4.7.2-stable_win64_console.exe --headless --editor --path client/godot --quit --import` | PASS: exit 0; Godot scanned project classes, imported translations, and generated caches with the approved local profile. |
+| Main scene startup | `Godot_v4.7.2-stable_win64_console.exe --headless --path client/godot --quit-after 120` with the local API | PASS: exit 0; main scene ran for 120 frames against Python with no runtime errors. Physical rendering is not covered by this check. |
 | Movement smoke | `--script res://tests/movement_smoke_test.gd` with a new API process | PASS: WASD/arrows, actual position deltas, diagonal normalization, speed modes, visual jump return, walls, station interaction, UI recovery, and movement while Python is paused. |
 | Mission progress | `--script res://tests/mission_progress_test.gd` | PASS: fixed 8/8 total, unique evidence, ordering, rejected commands, stale sessions, optional objective, reset, mission change, and tutorial separation. |
-| Functional UI/API | `--script res://tests/phase_b_functional_test.gd` with a fresh API process | PASS: first-launch tutorial evidence for movement/sprint/crouch/jump; menu/settings/rebinding, text focus/Escape, F1–F4, station prompts, pause/resume, time scales, command catalog, 2.25 s round trip, telemetry metadata, and reset confirmation. |
-| Guided Mission 00 | `--script res://tests/guided_mission_test.gd` with a fresh API process | PASS in headless functional and rendered capture modes: Python-confirmed command/response, 2.25 s round trip, 8/8 objectives, collisions and door traversal, optional NAV, review/completion, reset, and one-line COM status. |
-| Rendered visual capture | `--script res://tests/visual_capture_test.gd` in Godot GUI | PASS: tutorial welcome and main HUD at five window sizes, fullscreen, workstations, menus, terminal, telemetry, and reset dialog. Godot could not write its user log/shader cache in the isolated profile; PNG capture and assertions still passed. |
-| Python Phase A/B regression | `python -m pytest -q` | PASS: 90 tests in 7.74 s. |
-| Python quality gates | `pip check`; Ruff format/check; `mypy src`; `python -m patch_beyond` | PASS: dependency check clean, 44 files formatted, lint clean, 31 source files typed, and CLI returned the 2.25 s simulated response. |
+| Operations Notebook | `--script res://tests/operations_notebook_test.gd` | PASS: categories, search, duplicate suppression, opening/removal, and ConfigFile persistence. |
+| Functional UI/API | `--script res://tests/phase_b_functional_test.gd` with a fresh API process | PASS: tutorial actions, menu/settings/rebinding, focus/Escape, F1–F4, station prompts, pause/time scales, command search/manual typing, 2.25 s telemetry and reset; tutorial review preserves an active 1/8 mission session and time. |
+| Guided Mission 00 | `--script res://tests/guided_mission_test.gd -- --capture-training` in Godot GUI with a fresh API process | PASS: MCC Start/Resume, Python-confirmed telemetry and 2.25 s round trip, 8/8 objectives, door traversal/collisions, optional NAV, results/review/reset; generated the training captures. |
+| Rendered visual capture | `--script res://tests/visual_capture_test.gd` in Godot GUI | PASS: tutorial, main and notebook at five window sizes; fullscreen; station identity/destination overlap, square keycap, spacecraft text separation, alternate timing/distance, menus and reset. Selected station captures were inspected. |
+| Python Phase A/B regression | `.\.venv\Scripts\python.exe -m pytest -q` with permission for loopback | PASS: 90 tests in 7.54 s. |
+| Python quality gates | `pip check`; Ruff format/check; `mypy src`; `python -m patch_beyond` | PASS: dependencies clean, 44 files formatted, lint clean, 31 source files typed, CLI response at 2.25 s. |
 | Graphical startup observation | Godot GUI at default resolution with a fresh API service | Observed room, player, stations, HUD, and compact controls guide. Connect displayed live paused time, scale, pending count, and mission status; menu and mission view displayed the same backend state. Continuous physical input, alternative displays, and accessibility remain pending. |
 
-The editor scan could not create all user data directories in the isolated
-profile environment. Project import still completed with exit 0. These
-environment errors are not a failed GDScript import. Headless tests do not replace the remaining
-manual checklist at
-`docs/verification/manual-gameplay-checklist.md`.
+The first run without local socket/file permissions reported environment
+restrictions. Repeating pytest with loopback access and Godot import with
+local write permission completed all checks successfully. These runs do not
+replace the physical keyboard, mouse, localization, color-contrast and
+accessibility checks in `docs/verification/manual-gameplay-checklist.md`.

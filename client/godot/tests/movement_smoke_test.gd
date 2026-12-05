@@ -72,7 +72,7 @@ func _check_input_map() -> void:
 	for action in [
 		"move_up", "move_down", "move_left", "move_right", "sprint", "crouch",
 		"jump", "interact", "open_menu", "open_help", "open_mission",
-		"open_telemetry", "open_terminal", "toggle_simulation_pause",
+		"open_telemetry", "open_terminal", "open_notebook", "toggle_simulation_pause",
 	]:
 		_expect(InputMap.has_action(action), "InputMap is missing action %s" % action)
 	_expect_physical_key("move_up", KEY_W)
@@ -92,6 +92,7 @@ func _check_input_map() -> void:
 	_expect_physical_key("open_mission", KEY_F2)
 	_expect_physical_key("open_telemetry", KEY_F3)
 	_expect_physical_key("open_terminal", KEY_F4)
+	_expect_physical_key("open_notebook", KEY_J)
 	_expect_physical_key("toggle_simulation_pause", KEY_P)
 
 

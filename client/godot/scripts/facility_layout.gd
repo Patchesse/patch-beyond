@@ -35,12 +35,8 @@ const SOLIDS := {
 }
 
 const SIGNS := {
-	Vector2(158, 650): "RECEPTION   ·   COM →",
-	Vector2(420, 496): "↑ COMMUNICATIONS",
-	Vector2(128, 398): "MISSION CONTROL",
-	Vector2(466, 79): "NAV",
-	Vector2(727, 641): "ENGINEERING",
-	Vector2(826, 241): "↑ TELEMETRY",
+	Vector2(158, 650): "TRAINING AREA · REC-01 · COM →",
+	Vector2(420, 496): "MAIN CORRIDOR · COM-01 →",
 }
 
 func _ready() -> void:

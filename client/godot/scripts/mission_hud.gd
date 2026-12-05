@@ -432,6 +432,10 @@ func _build_interaction_prompt() -> void:
 	row.add_theme_constant_override("separation", 8)
 	margin.add_child(row)
 	var keycap := PanelContainer.new()
+	keycap.name = "InteractionPromptKeycap"
+	keycap.custom_minimum_size = Vector2(34.0, 34.0)
+	keycap.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	keycap.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var keycap_style := StyleBoxFlat.new()
 	keycap_style.bg_color = Color("141f22")
 	keycap_style.border_color = Color("62dceb")
@@ -445,6 +449,8 @@ func _build_interaction_prompt() -> void:
 	_hint_key_label.name = "InteractionPromptKey"
 	_hint_key_label.add_theme_font_size_override("font_size", 13)
 	_hint_key_label.add_theme_color_override("font_color", Color("62dceb"))
+	_hint_key_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_hint_key_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_hint_key_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	keycap.add_child(_hint_key_label)
 	_hint_label = Label.new()

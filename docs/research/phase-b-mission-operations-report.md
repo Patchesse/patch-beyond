@@ -40,7 +40,7 @@ COM muestra el enlace, el ciclo de transmisión confirmado y controles del reloj
 | CLI científica | Llegada a 1 s, respuesta a 2.25 s y tres eventos. |
 | Godot importación y arranque headless | Código 0. El editor en el perfil aislado emitió un aviso al guardar sus preferencias. |
 | Regresiones Godot de movimiento y funcionalidad | Ambas pasaron usando el servicio de loopback. |
-| Mission 00 | Recorrido automatizado desde Reception hasta finalización, consultas reales, interpretación incorrecta rechazada, NAV y reinicio de progreso. |
+| Mission 00 | Recorrido desde el briefing MCC-01 hasta finalización: inicio explícito, reanudación sin duplicados, consultas reales, interpretación rechazada, NAV y reinicio. |
 | Verificación gráfica | Capturas en cinco tamaños de ventana, pantalla completa en el monitor 1920 × 1080 y vistas del recorrido. La revisión del español se limitó a una muestra de texto largo. |
 
 Las evidencias gráficas y las dimensiones capturadas están en la [matriz visual](../verification/visual-test-matrix.md).

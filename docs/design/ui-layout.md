@@ -47,7 +47,7 @@ valor, unidad y metadatos disponibles.
   estrategia se verificó en los tamaños de la matriz, pero no preserva un
   tamaño físico de fuente idéntico a través de todos los DPI.
 
-La revisión Mission 00 añade un Mission Guide plegable y recoloca el prompt en la parte superior izquierda para que Reception siga visible. COM incluye monitores separados para enlace, señal y guía. NAV, ENG y MCC presentan vistas con una capa de bloqueo mientras la estación está abierta.
+La revisión Mission 00 añade un Mission Guide plegable y recoloca el prompt en la parte superior izquierda; el jugador inicia junto al briefing MCC-01 y las señales distinguen REC-01, COM-01, NAV-01, TLM-01, ENG-01 y MCC-01. COM incluye monitores separados para enlace, señal y guía. NAV, ENG y MCC presentan vistas con una capa de bloqueo mientras la estación está abierta.
 
 ## Evidencia
 

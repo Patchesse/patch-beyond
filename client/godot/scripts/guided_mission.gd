@@ -96,6 +96,8 @@ func current_event() -> String:
 func record(event: String) -> bool:
 	if event.is_empty():
 		return false
+	if mission_status in ["not_started", "available"]:
+		return false
 	var optional_recorded := record_optional(event)
 	if mission_status == "completed":
 		return optional_recorded
@@ -148,10 +150,20 @@ func reset_session(id: String) -> void:
 	completed_commands.clear()
 	recoveries.clear()
 	status = ""
-	mission_status = "active"
+	mission_status = "available"
 	current_objective_id = required_objective_ids[0] if not required_objective_ids.is_empty() else ""
-	record("session")
 	changed.emit()
+
+
+func start_mission() -> bool:
+	if mission_status not in ["not_started", "available"] or session_id.is_empty() or not connected:
+		return false
+	mission_status = "active"
+	status = ""
+	if current_event() == "mission_start":
+		return record("mission_start")
+	changed.emit()
+	return true
 
 
 func accept_command(command: Dictionary) -> void:
@@ -264,8 +276,12 @@ func description() -> String:
 	var state := summary()
 	if mission_status == "completed":
 		return "%d/%d required objectives complete. Review results at MCC-01." % [required_completed(), required_total()]
+	if mission_status == "not_started":
+		return "Go to MCC-01, review the briefing, and select Start Mission. The simulator connects when you confirm."
+	if mission_status == "available":
+		return "Mission available at MCC-01. Review the briefing and select Start Mission."
 	if session_id.is_empty() or not connected:
-		return "Connect to the local simulator to begin."
+		return "The mission is active. Reconnect to the local simulator to continue."
 	if assistance >= 2:
 		return "%d/%d objectives complete." % [required_completed(), required_total()]
 	var action := str(state["action"])

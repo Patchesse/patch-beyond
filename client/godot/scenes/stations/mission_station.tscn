@@ -15,9 +15,9 @@ shape = SubResource("RectangleShape_station")
 
 [node name="NameLabel" type="Label" parent="."]
 offset_left = -120.0
-offset_top = 20.0
+offset_top = -48.0
 offset_right = 120.0
-offset_bottom = 46.0
+offset_bottom = -22.0
 theme_override_font_sizes/font_size = 13
 text = "Station"
 horizontal_alignment = 1

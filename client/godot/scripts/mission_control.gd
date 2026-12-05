@@ -1,8 +1,10 @@
 extends Node2D
 
 const TRAINING = preload("res://scripts/training_director.gd")
+const NOTEBOOK = preload("res://scripts/operations_notebook.gd")
 const DOOR = preload("res://scripts/facility_door.gd")
 var training := TRAINING.new()
+var notebook: OperationsNotebook
 
 @onready var _input_manager: PatchBeyondInputManager = get_node("/root/InputManager") as PatchBeyondInputManager
 @onready var _api_client: PatchBeyondApiClient = get_node("/root/ApiClient") as PatchBeyondApiClient
@@ -24,9 +26,15 @@ var _telemetry_fetch_for_command := ""
 var _help_opened_by_shortcut := false
 var _pending_command_type := ""
 var _active_session_id := ""
+var _mission_start_pending := false
 
 
 func _ready() -> void:
+	notebook = NOTEBOOK.new()
+	notebook.name = "OperationsNotebook"
+	$UI.add_child(notebook)
+	notebook.setup(self)
+	notebook.close_requested.connect(_close_notebook)
 	add_child(training)
 	training.setup(self)
 	player.interaction_requested.connect(_on_station_interaction)
@@ -73,8 +81,11 @@ func _input(event: InputEvent) -> void:
 	if _input_manager.consume_escape_capture_suppression():
 		get_viewport().set_input_as_handled()
 		return
-	if terminal.visible or dashboard.visible or training.workstation.visible:
-		_close_station_panel()
+	if terminal.visible or dashboard.visible or training.workstation.visible or notebook.visible:
+		if notebook.visible:
+			_close_notebook()
+		else:
+			_close_station_panel()
 	elif game_menu.is_reset_confirmation_open():
 		game_menu.close_reset_confirmation()
 	elif game_menu.is_menu_open():
@@ -96,7 +107,14 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if _input_manager.is_text_entry_focused():
 		return
-	if terminal.visible or dashboard.visible or training.workstation.visible:
+	if _input_manager.event_is_action_pressed(event, "open_notebook"):
+		if notebook.visible:
+			_close_notebook()
+		else:
+			_open_notebook()
+		get_viewport().set_input_as_handled()
+		return
+	if terminal.visible or dashboard.visible or training.workstation.visible or notebook.visible:
 		return
 	if _input_manager.event_is_action_pressed(event, "open_help"):
 		if game_menu.is_menu_open() and game_menu.current_view == "help":
@@ -125,9 +143,54 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _connect_to_api() -> void:
+	if "health" in _request_context.values() or "reset" in _request_context.values():
+		return
 	hud.set_connection_status("connecting")
 	hud.show_message(tr("UI_API_CONNECTING"))
 	_track(_api_client.health_check(), "health")
+
+
+func start_mission_from_mcc() -> void:
+	if _mission_start_pending:
+		hud.show_message("Mission start is already waiting for the Python simulator.")
+		return
+	if training.guide.mission_status == "active":
+		_close_station_panel()
+		hud.show_message("Mission resumed. Current progress is preserved.")
+		return
+	if training.guide.mission_status == "completed":
+		_close_station_panel()
+		game_menu.open_mission_complete(training.guide.summary())
+		return
+	_mission_start_pending = true
+	if not _api_client.has_session() or _api_client.connection_status != "connected":
+		_connect_to_api()
+		return
+	if training.guide.session_id.is_empty():
+		_request_state("state")
+		return
+	_maybe_start_pending_mission()
+
+
+func _maybe_start_pending_mission() -> void:
+	if not _mission_start_pending:
+		return
+	if not _api_client.has_session() or _api_client.connection_status != "connected":
+		return
+	if training.guide.mission_status == "active":
+		_mission_start_pending = false
+		_close_station_panel()
+		return
+	if training.guide.session_id.is_empty():
+		return
+	if not training.guide.start_mission():
+		_mission_start_pending = false
+		hud.show_error("Mission could not start because the Python session is not ready.")
+		return
+	_mission_start_pending = false
+	get_node("CommunicationsDoor").set_locked(false)
+	_close_station_panel()
+	hud.show_message("Mission started · 1/%d objectives" % training.guide.required_total())
 
 
 func _pause_simulation() -> void:
@@ -195,7 +258,7 @@ func _on_station_interaction(station: Node) -> void:
 
 func _on_nearby_station_changed(station: Node2D) -> void:
 	training.nearby(station)
-	if not bool(player.get("_controls_enabled")) or game_menu.is_menu_open() or terminal.visible or dashboard.visible or training.workstation.visible:
+	if not bool(player.get("_controls_enabled")) or game_menu.is_menu_open() or terminal.visible or dashboard.visible or training.workstation.visible or notebook.visible:
 		hud.set_interaction_hint()
 		return
 	if station is DOOR:
@@ -271,6 +334,27 @@ func _open_mission_info() -> void:
 	game_menu.open_view("mission")
 
 
+func _open_notebook() -> void:
+	training.clear_panels()
+	terminal.hide()
+	dashboard.hide()
+	game_menu.close_menu()
+	notebook.show()
+	player.set_controls_enabled(false)
+	hud.set_interaction_hint()
+
+
+func _close_notebook() -> void:
+	if not notebook.visible:
+		return
+	notebook.hide()
+	var tutorial_welcome: bool = training._tutorial_mode in ["welcome", "complete", "lesson_review_complete"]
+	player.set_controls_enabled(not game_menu.is_menu_open() and not tutorial_welcome)
+	_refresh_nearby_interaction_hint()
+	get_viewport().gui_release_focus()
+	hud.restore_focus()
+
+
 func _close_station_panel() -> void:
 	var was_open := terminal.visible or dashboard.visible or training.workstation.visible
 	training.clear_panels()
@@ -287,7 +371,7 @@ func _close_station_panel() -> void:
 
 
 func _on_menu_visibility_changed(is_open: bool) -> void:
-	var return_to_game := not is_open and not terminal.visible and not dashboard.visible and not training.workstation.visible
+	var return_to_game := not is_open and not terminal.visible and not dashboard.visible and not training.workstation.visible and not notebook.visible
 	var tutorial_welcome := training._tutorial_mode in ["welcome", "complete", "lesson_review_complete"]
 	player.set_controls_enabled(return_to_game and not tutorial_welcome)
 	if return_to_game:
@@ -305,6 +389,8 @@ func _on_menu_action(action: String) -> void:
 		training.open_tutorial_lesson(action.get_slice(":", 1).to_int())
 		return
 	match action:
+		"notebook":
+			_open_notebook()
 		"terminal":
 			_open_terminal()
 		"telemetry":
@@ -383,6 +469,9 @@ func _on_api_request_completed(
 		hud.show_error(error_message)
 		if context == "health":
 			hud.set_connection_status(_api_client.connection_status)
+			_mission_start_pending = false
+		if context == "reset":
+			_mission_start_pending = false
 		if context in ["command", "guided_command", "tutorial_command"]:
 			terminal.show_feedback(error_message)
 			if context == "guided_command":
@@ -406,8 +495,10 @@ func _on_api_request_completed(
 				if session_initialized:
 					_request_state("state")
 				else:
+					_mission_start_pending = false
 					hud.show_error(tr("UI_API_NO_SESSION"))
 			elif session_initialized:
+				_mission_start_pending = false
 				hud.show_error(tr("UI_API_ACTIVE_SESSION"))
 			else:
 				_track(_api_client.reset_simulation(), "reset")
@@ -480,6 +571,7 @@ func _apply_state(state: Dictionary) -> void:
 	if not _active_session_id.is_empty() and state.get("session_id") != _active_session_id:
 		return
 	training.apply_state(state)
+	_maybe_start_pending_mission()
 	_simulation_running = str(state.get("simulation", {}).get("status", "paused")) == "running"
 	if not _simulation_running:
 		_queued_real_seconds = 0.0

@@ -26,7 +26,7 @@ aprobación o reinterpretación de la ERS.
 | Estado de Reset dependía del orden de creación | El menú consultaba el estado de sesión antes de crear el botón Reset; el cambio de sesión podía no alcanzar el botón de la vista recién reconstruida. | El estado se aplica después de construir todas las acciones; Reset queda bloqueado sin sesión y habilitado con sesión. |
 | HUD desbordado a resolución predeterminada | Acciones de tiempo y navegación compartían una sola fila; el tamaño inicial era mayor que pantallas comunes. | Controles temporales y navegación están separados en dos filas; estado y detalle temporal usan filas compactas; default 960×640; guía inferior en tres líneas. |
 | SpinBox mostraba el mínimo antes de conexión | El valor predeterminado de `SpinBox` era 0.01 aunque el preset inicial es 1x. | El valor visible inicial ahora es 1.0x. |
-| Terminal dependía de ayuda estática | La UI no tenía un catálogo derivado del allow-list ejecutable. | El API expone el catálogo registrado por Python; la terminal valida sintaxis, muestra metadatos y ofrece Tab/autocomplete e historial. |
+| Terminal dependía de ayuda estática | La UI no tenía una referencia ligada al registro ejecutable. | El API expone el catálogo Python; la terminal busca sus metadatos y valida el texto que el jugador escribe. En la siguiente iteración se retiró Tab/autocomplete e inserción para conservar la entrada manual. |
 | 10000x no estaba aceptado por API | El límite del adaptador era 1000 pese al requisito de aceleración 10000x. | Límite alineado a 10000; Python conserva la autoridad de escala y tiempos programados. |
 | Instrucción anterior de prueba usaba ruta relativa desde carpeta incorrecta | `client/godot` solo existe relativo a la raíz del repositorio; PowerShell se inició en `C:\Users\patch`. | README y checklist ahora indican iniciar en raíz o usar la ruta absoluta. |
 
@@ -77,7 +77,7 @@ Entorno: Windows, Godot 4.7.2 estable (`C:\Tools\Godot\`), Python 3.13 del
 | `Godot --headless --path client/godot --editor --quit` | Código de salida 0; registró clases e importó `en.csv`. Emitió un aviso `Safe save failed` al guardar preferencias del editor en el entorno aislado; no hubo errores de carga/sintaxis. |
 | `Godot --headless --path client/godot --quit-after 8` | Código de salida 0 al iniciar y cerrar la escena principal. |
 | `movement_smoke_test.gd` | PASS: WASD, flechas, cambio real de posición, diagonal, caminar/correr/agacharse, salto y retorno, paredes, estación, recuperación de UI, reloj pausado y API Python. |
-| `phase_b_functional_test.gd` | PASS: botones y valores live, menú/ajustes/rebinding/cancelación, foco y Escape, atajos F1–F4, prompts, pausa/reanudación, cinco escalas y custom, catálogo/validación/autocomplete/historial/anti-duplicado, telemetría, round trip 2.25 s y reset confirmado. |
+| `phase_b_functional_test.gd` | PASS en la estabilización previa: botones, menú/ajustes, foco, atajos, pausas, catálogo/validación, telemetría y reset. La iteración posterior valida búsqueda, escritura manual, sin autofill y replay tutorial con misión 1/8. |
 | Revisión gráfica de arranque | Observada en Godot 4.7.2 con API nueva en puerto aislado: HUD a 960×640, estados en pantalla, estaciones y guía visibles. Connect mostró `API connected`, `Paused`, `0.000 s`, `×1`, cero eventos y `nominal`; menú y misión mostraron datos live. Movimiento continuo y accesibilidad siguen pendientes de revisión manual. |
 | `ruff format --check src tests` | 44 archivos ya formateados. |
 | `ruff check src tests` | Todos los controles pasan. |

@@ -127,6 +127,7 @@ func apply_state(state: Dictionary) -> void:
 		_interpretation = ""
 		_events = []
 		guide.reset_session(new_session)
+		_mission.get_node("CommunicationsDoor").set_locked(true)
 		if replacing:
 			_mission._close_station_panel()
 	if tutorial_active:
@@ -232,22 +233,25 @@ func _open_desk(id: String) -> void:
 	_mission.game_menu.close_menu()
 	_current_desk = id
 	var titles := {
-		"reception": "REC-01 · Mission briefing",
+		"reception": "REC-01 · Reception",
 		"control": "MCC-01 · Mission Control",
 		"navigation": "NAV-01 · Navigation overview",
 		"engineering": "ENG-01 · Engineering diagnostics",
 	}
 	var action := ""
 	var caption := ""
-	if not tutorial_active and id == "reception" and guide.current_event() == "briefing":
-		action = "briefing"
-		caption = "Acknowledge briefing"
-	elif not tutorial_active and id == "control" and guide.current_event() in ["review", "complete"]:
+	if not tutorial_active and id == "control" and guide.mission_status in ["not_started", "available"]:
+		action = "start_mission"
+		caption = "Start Mission"
+	elif not tutorial_active and id == "control" and guide.mission_status == "active" and guide.current_event() in ["review", "complete"]:
 		if guide.current_event() == "review":
 			guide.record("review")
 		if guide.current_event() == "complete":
 			action = "complete"
 			caption = "Acknowledge results"
+	elif not tutorial_active and id == "control" and guide.mission_status == "active":
+		action = "resume_mission"
+		caption = "Resume Mission"
 	workstation.present_station(
 		titles[id], _desk_body(id), _desk_details(id), id, _state if guide.connected else {},
 		_state.get("link", {}) if guide.connected else {}, guide.connected, action, caption
@@ -261,9 +265,13 @@ func _open_desk(id: String) -> void:
 func _desk_action(action: String) -> void:
 	if tutorial_active:
 		return
+	if action == "start_mission":
+		_mission.start_mission_from_mcc()
+		return
+	if action == "resume_mission":
+		_mission._close_station_panel()
+		return
 	if guide.record(action):
-		if action == "briefing":
-			_mission.get_node("CommunicationsDoor").set_locked(false)
 		if guide.mission_status == "completed":
 			_mission._close_station_panel()
 			_mission.game_menu.open_mission_complete(guide.summary())
@@ -276,6 +284,11 @@ func _desk_body(id: String) -> String:
 	var craft: Dictionary = _state.get("spacecraft", {}) if guide.connected else {}
 	if id == "reception":
 		return "%s\n\n%s\n\n%s" % [guide.definition["title"], guide.definition["description"], guide.definition["context"]]
+	if id == "control" and guide.mission_status in ["not_started", "available"]:
+		var connection := "Python session ready." if guide.connected and not guide.session_id.is_empty() else "Python connects when you select Start Mission."
+		return "%s\n\nEstablish a modeled link with the fictional training probe and review its simulated telemetry.\n\n%s" % [
+			guide.definition["title"], connection,
+		]
 	if id == "navigation":
 		if link.is_empty():
 			return "Connect the local simulator to read the training baseline."
@@ -302,7 +315,7 @@ func _desk_details(id: String) -> String:
 	if id == "navigation":
 		if link.is_empty():
 			return "No modeled position or link values are available while disconnected."
-		return "Target: %s\nConfigured distance: %.3f km\nPython-calculated one-way light time: %.3f s\nData source: local Python simulation configuration and communications model.\nReference frame, position, velocity, and orbital trajectory are not modeled." % [link["target"], link["distance_km"], link["one_way_s"]]
+		return "Target: %s\nPython-configured distance: %.3f km\nCalculated one-way light time: %.3f s\nConfigured processing delay: %.3f s\nCalculated round trip: %.3f s\nData source: local Python simulation configuration and communications model.\nReference frame, position, velocity, and orbital trajectory are not modeled." % [link["target"], link["distance_km"], link["one_way_s"], link["processing_s"], link["round_trip_s"]]
 	if id == "engineering":
 		var lines := PackedStringArray(["Latest operational state · %s" % craft.get("operational_status", "Unavailable"), "Diagnostics are limited to commands currently supported by the Python model.", "CCS, FDS, AACS, power, thermal, and science instruments are not modeled."])
 		return "\n\n".join(lines)
@@ -335,7 +348,7 @@ func _render() -> void:
 	_update_com()
 	_mission.dashboard.show_interpretation(telemetry_active and guide.current_event() == "interpret")
 	var targets := {
-		"session": "Reception", "briefing": "Reception", "approach_door": "CommunicationsDoor",
+		"mission_start": "MissionDesk", "approach_door": "CommunicationsDoor",
 		"door_open": "CommunicationsDoor", "com_near": "ComputerStation", "com_open": "ComputerStation",
 		"link_read": "ComputerStation", "command": "ComputerStation", "departure": "ComputerStation",
 		"arrival": "ComputerStation", "processing": "ComputerStation", "response": "ComputerStation",
@@ -345,15 +358,12 @@ func _render() -> void:
 	_marker.visible = guide.assistance < 2 and targets.has(event)
 	if _marker.visible:
 		var target := _mission.get_node(targets[event]) as Node2D
-		_marker.position = target.position + Vector2(-32, -36)
+		_marker.position = target.position + Vector2(-36, -100)
 		_marker.text = "◆ " + str(guide.current()["station"])
 
 func _update_com() -> void:
-	var suggestion := str(guide.summary().get("command", "")) if guide.assistance == 0 else ""
-	if tutorial_active and tutorial_index >= 0 and tutorial_index < TUTORIAL_LESSONS.size() and str(TUTORIAL_LESSONS[tutorial_index]["id"]) == "command":
-		suggestion = "request_telemetry"
 	var instruction := tutorial_instruction() if tutorial_active else guide.description()
-	_mission.terminal.update_training(_state if guide.connected else {}, instruction, com_active, suggestion)
+	_mission.terminal.update_training(_state if guide.connected else {}, instruction, com_active)
 
 
 func _build_tutorial_panel() -> void:

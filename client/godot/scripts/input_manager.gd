@@ -19,6 +19,7 @@ const DEFAULT_BINDINGS := {
 	"open_mission": [KEY_F2],
 	"open_telemetry": [KEY_F3],
 	"open_terminal": [KEY_F4],
+	"open_notebook": [KEY_J],
 	"toggle_simulation_pause": [KEY_P],
 }
 

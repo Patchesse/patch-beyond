@@ -33,30 +33,40 @@ func _run() -> void:
 	await process_frame
 	_expect(mission.player.get("_controls_enabled"), "Skip Tutorial did not restore movement")
 	_expect(door.state == DOOR.State.LOCKED, "The COM door should start restricted")
-	await _capture("training-reception")
+	await _capture("training-mcc-available")
 	mission._connect_to_api()
-	await _wait_event("briefing")
-	await _interact_at(Vector2(343, 665), "Reception")
-	_expect(training.workstation.visible, "E did not open the reception briefing")
-	training.workstation.action_selected.emit("briefing")
-	mission._close_station_panel()
+	await _wait_session()
+	_expect(guide.mission_status == "available" and guide.required_completed() == 0, "Connecting to Python silently started the mission")
+	await _interact_at(Vector2(214, 470), "MissionDesk")
+	_expect(training.workstation.visible, "E did not open the MCC mission briefing")
+	_expect(training.workstation._actions.get_child_count() == 1 and (training.workstation._actions.get_child(0) as Button).text == "Start Mission", "MCC did not offer the explicit Start Mission action")
+	training.workstation.action_selected.emit("start_mission")
 	await _wait_event("approach_door")
-	await _travel(Vector2(478, 658))
-	await _travel(Vector2(480, 648))
-	await _travel(Vector2(480, 630))
+	_expect(guide.mission_status == "active" and guide.required_completed() == 1, "MCC Start Mission did not start the mission exactly once")
+	var active_session_id: String = guide.session_id
+	training._open_desk("control")
+	_expect(training.workstation._actions.get_child_count() == 1 and (training.workstation._actions.get_child(0) as Button).text == "Resume Mission", "MCC did not offer Resume Mission for an active mission")
+	training.workstation.action_selected.emit("resume_mission")
+	_expect(guide.session_id == active_session_id and guide.required_completed() == 1, "Resume Mission created a duplicate session or reset progress")
+	await _wait_event("approach_door")
+	await _travel(Vector2(480, 575))
 	_expect(guide.current_event() == "door_open", "Approaching the door should reveal the open-door step")
 	await _capture("training-door-closed")
-	var stopped := await _travel(Vector2(480, 575), 70)
-	_expect(not stopped and mission.player.position.y > 607, "Patchesse crossed the closed door")
+	var stopped := await _travel(Vector2(480, 630), 70)
+	_expect(not stopped and mission.player.position.y < 590, "Patchesse crossed the closed door")
 	Input.action_press("sprint")
 	Input.action_press("jump")
-	stopped = await _travel(Vector2(480, 575), 24)
+	stopped = await _travel(Vector2(480, 630), 24)
 	Input.action_release("sprint")
 	Input.action_release("jump")
-	_expect(not stopped and mission.player.position.y > 607, "Sprint or jump crossed the closed door")
+	_expect(not stopped and mission.player.position.y < 590, "Sprint or jump crossed the closed door")
 	await _interact_at(mission.player.position, "CommunicationsDoor")
-	await _wait_event("com_near")
+	var door_open_deadline := Time.get_ticks_msec() + 2000
+	while door.state != DOOR.State.OPEN and Time.get_ticks_msec() < door_open_deadline:
+		await physics_frame
+	_expect(guide.current_event() == "com_near", "Opening the access door did not reveal the COM destination")
 	await _capture("training-door-open")
+	await _travel(Vector2(480, 625))
 	await _travel(Vector2(480, 598))
 	door.interact()
 	_expect(door.state == DOOR.State.OPEN, "Door closed on an occupied threshold")
@@ -72,9 +82,18 @@ func _run() -> void:
 	await _capture("training-com")
 	mission.terminal.acknowledge_link.emit()
 	await _wait_event("command")
+	var catalog_deadline := Time.get_ticks_msec() + 6000
+	while mission.terminal._command_catalog.is_empty() and Time.get_ticks_msec() < catalog_deadline:
+		await process_frame
 	var entry := mission.terminal.get_node("Panel/Margin/Column/Entry") as LineEdit
-	mission.terminal._insert.pressed.emit()
-	_expect(entry.text == "request_telemetry", "Insert objective command did not fill the supported command")
+	_expect(mission.terminal.find_child("InsertSelectedCommand", true, false) == null, "The searchable command reference still offers command autofill")
+	_expect(mission.terminal.find_child("InsertObjectiveCommand", true, false) == null, "The mission guidance still offers command autofill")
+	_expect(entry.text.is_empty(), "Opening the command reference prefilled the manual command entry")
+	mission.terminal._catalog_search.text = "request_telemetry"
+	mission.terminal._show_catalog_help()
+	await process_frame
+	_expect(mission.terminal._command_selector.item_count == 1, "Python command catalog search did not filter the authoritative registry")
+	mission.terminal._catalog_search.clear()
 	_expect(guide.current_event() == "command", "Inserting a command submitted it")
 	entry.text = "unsupported_command"
 	entry.text_submitted.emit(entry.text)
@@ -171,8 +190,8 @@ func _run() -> void:
 	_expect(is_equal_approx(training.workstation._schematic._zoom, 1.0) and is_zero_approx(training.workstation._schematic._offset) and training.workstation._schematic._selected == 0, "NAV controls did not pan, reset, and select the Earth reference")
 	await _capture("training-nav-connected")
 	mission._on_menu_action("reset_simulation")
-	await _wait_event("briefing")
-	_expect(guide.required_completed() == 0 and guide.required_total() == 8 and guide.mission_status == "active", "Reset did not restore the same fixed Mission 00 progression")
+	await _wait_event("mission_start")
+	_expect(guide.required_completed() == 0 and guide.required_total() == 8 and guide.mission_status == "available", "Reset did not restore the same available 8-objective mission")
 	if not failed:
 		print("PASS: 8-objective Mission 00, real Python telemetry response, traversal/collisions, optional NAV, mission review/completion, reset")
 	quit(1 if failed else 0)
@@ -244,6 +263,13 @@ func _wait_event(event: String) -> void:
 	while mission.training.guide.current_event() != event and Time.get_ticks_msec() < deadline:
 		await process_frame
 	_expect(mission.training.guide.current_event() == event, "Expected %s, got %s at %s, door %s" % [event, mission.training.guide.current_event(), mission.player.position, mission.get_node("CommunicationsDoor").state])
+
+
+func _wait_session() -> void:
+	var deadline := Time.get_ticks_msec() + 6000
+	while (mission.training.guide.session_id.is_empty() or mission.training.guide.mission_status != "available") and Time.get_ticks_msec() < deadline:
+		await process_frame
+	_expect(not mission.training.guide.session_id.is_empty() and mission.training.guide.mission_status == "available", "Python did not provide an available session without starting the mission")
 
 
 func _expect(condition: bool, message: String) -> void:

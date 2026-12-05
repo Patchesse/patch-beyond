@@ -97,6 +97,11 @@ or is not on `PATH`. Set `PATCH_BEYOND_API_PORT` to use another port. The
 script starts Python, opens the Godot project, and stops Python when Godot
 exits.
 
+In the game, finish or skip the welcome tutorial, connect the local API if
+needed, then press **E** beside **MCC-01** and choose **Start Mission**. The
+mission will remain available until you confirm that action. Use **F1** for
+help and **J** for the searchable Operations Notebook.
+
 On Windows, start the API in one PowerShell terminal at the repository root:
 
 ```powershell
