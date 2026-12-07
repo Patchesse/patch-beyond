@@ -55,6 +55,7 @@ func _run() -> void:
 	await _check_key_moves(player, KEY_DOWN, Vector2.DOWN, "Down")
 	await _check_diagonal(player, cardinal_distance)
 	await _check_speed_modes(player)
+	await _check_sustained_crouch(player)
 	await _check_visual_jump(player)
 	await _check_text_entry_focus(player)
 	await _check_wall_collision(player)
@@ -261,6 +262,45 @@ func _measure_mode_distance(player: CharacterBody2D, keys: Array[Key], label: St
 	var distance := player.global_position.distance_to(start)
 	_expect(distance > 1.0, "%s input did not move Patchesse" % label)
 	return distance
+
+
+func _check_sustained_crouch(player: CharacterBody2D) -> void:
+	player.global_position = Vector2(480.0, 420.0)
+	player.velocity = Vector2.ZERO
+	player.set_controls_enabled(true)
+	await physics_frame
+	var start := player.global_position
+	var placeholder := player.get_node("PatchessePlaceholder")
+	_send_physical_key(KEY_CTRL, true)
+	_send_physical_key(KEY_D, true)
+	await physics_frame
+	var observed_crouch_frames := 0
+	var flicker_frames := 0
+	var observed_modes: Array[String] = []
+	var exceeded_crouch_speed := false
+	var crouch_speed := float(player.get("crouch_speed"))
+	for _frame in range(600):
+		await physics_frame
+		var mode := str(placeholder.get("motion_state"))
+		if mode not in observed_modes:
+			observed_modes.append(mode)
+		if mode.begins_with("crouch_"):
+			observed_crouch_frames += 1
+		else:
+			flicker_frames += 1
+		if player.velocity.length() > crouch_speed + 1.0:
+			exceeded_crouch_speed = true
+	_send_physical_key(KEY_D, false)
+	_send_physical_key(KEY_CTRL, false)
+	await physics_frame
+	await physics_frame
+	_expect(
+		observed_crouch_frames == 600 and flicker_frames == 0,
+		"Crouch animation flickered while Ctrl stayed held: modes=%s held=%s controls=%s" % [observed_modes, Input.is_action_pressed("crouch"), player.get("_controls_enabled")]
+	)
+	_expect(not exceeded_crouch_speed, "Crouch speed exceeded its configured limit during a 10-second hold")
+	_expect(player.global_position.distance_to(start) > 1.0, "Patchesse did not keep moving while Ctrl was held for 10 seconds")
+	_expect(not bool(player.get("_was_crouching")), "Releasing Ctrl left crouch latched on")
 
 
 func _check_visual_jump(player: CharacterBody2D) -> void:

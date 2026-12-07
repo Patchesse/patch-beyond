@@ -166,7 +166,11 @@ func start_mission() -> bool:
 	return true
 
 
-func accept_command(command: Dictionary) -> void:
+func accept_command(command: Dictionary, station_authorized := true) -> void:
+	if not station_authorized:
+		status = "Return to the required mission station before submitting this action."
+		changed.emit()
+		return
 	var event := current_event()
 	var objective := current()
 	if not connected or objective.is_empty():
@@ -191,8 +195,12 @@ func accept_command(command: Dictionary) -> void:
 		record("departure")
 
 
-func ingest_state(state: Dictionary) -> void:
+func ingest_state(state: Dictionary, station_authorized := true) -> void:
 	if command_id.is_empty() or state.get("session_id") != session_id or not connected:
+		return
+	# Arrival, processing and response are mission actions at COM-01. Preserve the
+	# Python result until the player is physically back at its required station.
+	if current_event() in ["arrival", "processing", "response"] and not station_authorized:
 		return
 	for command: Dictionary in state.get("commands", []):
 		if command.get("command_id") != command_id:
@@ -214,10 +222,11 @@ func ingest_state(state: Dictionary) -> void:
 				record("processing")
 		if command.get("status") == "completed" and command.get("response_time_s") != null:
 			var response_event := "status_response" if command.get("command_type") == "get_state" else "response"
-			if record(response_event):
-				command_record = command.duplicate(true)
-				if _command_index(command_id) < 0:
-					completed_commands.append(command_record)
+			if not record(response_event):
+				return
+			command_record = command.duplicate(true)
+			if _command_index(command_id) < 0:
+				completed_commands.append(command_record)
 			command_id = ""
 			return
 

@@ -8,6 +8,8 @@ signal action_selected(action: String)
 
 var _title: Label
 var _connection: Label
+var _guidance_label: Label
+var _guidance_card: PanelContainer
 var _body: Label
 var _details: Label
 var _details_toggle: Button
@@ -41,6 +43,18 @@ func _ready() -> void:
 	_connection = Label.new()
 	_connection.add_theme_font_size_override("font_size", 13)
 	header.add_child(_connection)
+	_guidance_card = PanelContainer.new()
+	_guidance_card.name = "GuidedActionStrip"
+	column.add_child(_guidance_card)
+	var guidance_margin := MarginContainer.new()
+	for side in ["left", "right", "top", "bottom"]:
+		guidance_margin.add_theme_constant_override("margin_" + side, 8)
+	_guidance_card.add_child(guidance_margin)
+	_guidance_label = Label.new()
+	_guidance_label.name = "GuidedActionText"
+	_guidance_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_guidance_label.add_theme_color_override("font_color", Color("d3eaf1"))
+	guidance_margin.add_child(_guidance_label)
 	var monitors := HBoxContainer.new()
 	monitors.add_theme_constant_override("separation", 16)
 	monitors.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -103,6 +117,7 @@ func _ready() -> void:
 	_details.visible = false
 	summary_column.add_child(_details)
 	_actions = HBoxContainer.new()
+	_actions.name = "StationActions"
 	_actions.add_theme_constant_override("separation", 8)
 	column.add_child(_actions)
 	var close_button := Button.new()
@@ -194,6 +209,14 @@ func update_body(body: String) -> void:
 	if _summary != body:
 		_summary = body
 		_body.text = body
+
+
+func update_guidance(text: String) -> void:
+	if not is_instance_valid(_guidance_label):
+		return
+	var clean_text := text.strip_edges()
+	_guidance_card.visible = not clean_text.is_empty()
+	_guidance_label.text = "CURRENT ACTION  ·  %s" % clean_text if not clean_text.is_empty() else ""
 
 
 func update_details(details: String) -> void:

@@ -59,6 +59,7 @@ func _ready() -> void:
 	hud.mission_help_requested.connect(_open_mission_help)
 	hud.notebook_requested.connect(_open_notebook)
 	hud.restart_requested.connect(_request_mission_restart)
+	hud.simulation_details_visibility_changed.connect(func(_is_open: bool) -> void: training._update_tutorial_view())
 	terminal.command_submitted.connect(_submit_command)
 	terminal.close_requested.connect(_close_station_panel)
 	terminal.next_event_requested.connect(_step_next_event)
@@ -87,6 +88,10 @@ func _input(event: InputEvent) -> void:
 	if not event is InputEventKey or not event.pressed or event.echo:
 		return
 	if not _input_manager.event_is_action_pressed(event, "open_menu"):
+		return
+	if hud.is_simulation_details_open():
+		hud.close_simulation_details()
+		get_viewport().set_input_as_handled()
 		return
 	if _input_manager.consume_escape_capture_suppression():
 		get_viewport().set_input_as_handled()
@@ -168,6 +173,9 @@ func _connect_to_api() -> void:
 
 
 func start_mission_from_mcc() -> void:
+	if not player.is_station_in_range(get_node("MissionDesk")):
+		hud.show_message("Mission start, resume and results review are available at MCC-01. Return to Mission Control first.")
+		return
 	if not _mission_definition_valid:
 		hud.show_error("Mission start is blocked because its guidance definition failed validation: %s" % "; ".join(_mission_validation_errors))
 		return
@@ -249,6 +257,10 @@ func _change_time_scale(factor: float) -> void:
 
 
 func _submit_command(command_type: String, parameters: Dictionary) -> void:
+	if not player.is_station_in_range(get_node("ComputerStation")):
+		terminal.set_submission_pending(false)
+		hud.show_message("Commands can be transmitted only at COM-01. Follow the route to Communications.")
+		return
 	if not _require_connected_session():
 		terminal.show_feedback(tr("UI_CONNECT_REQUIRED"))
 		return
@@ -264,6 +276,9 @@ func _submit_command(command_type: String, parameters: Dictionary) -> void:
 
 
 func _request_telemetry_command() -> void:
+	if not player.is_station_in_range(get_node("ComputerStation")):
+		hud.show_message("To request a new packet, go to COM-01 and use the command terminal.")
+		return
 	if not _require_connected_session():
 		dashboard.set_status("lost")
 		return
@@ -323,10 +338,14 @@ func _refresh_nearby_interaction_hint() -> void:
 
 
 func _open_terminal() -> void:
+	if not player.is_station_in_range(get_node("ComputerStation")):
+		hud.show_message("Go to COM-01 and use the station before opening its command terminal.")
+		return
 	training.clear_panels()
 	game_menu.close_menu()
 	dashboard.visible = false
 	terminal.visible = true
+	training._update_tutorial_view()
 	player.set_controls_enabled(false)
 	hud.set_interaction_hint()
 	terminal.focus_entry()
@@ -340,38 +359,41 @@ func _open_terminal() -> void:
 func _request_terminal_access() -> void:
 	var mission_active := training.guide.mission_status == "active"
 	var event := training.guide.current_event()
-	var needs_com_station := mission_active and event in ["com_open", "link_read", "command", "departure", "arrival", "processing", "response"]
 	var com_station := get_node("ComputerStation") as Node2D
 	var at_com := player.is_station_in_range(com_station)
+	if not at_com:
+		hud.show_message("Go to COM-01 by following the route, then use the station to open its command terminal.")
+		return
 	if mission_active and event == "com_near" and not training.com_active:
 		hud.show_message("COM-01 is in range. Press %s to open the Communications station before using F4." % _input_manager.get_binding_text("interact"))
 		return
-	if needs_com_station and not training.com_active and not at_com:
-		hud.show_message("Go to COM-01 by following the route, then press %s. The command terminal is available at that station." % _input_manager.get_binding_text("interact"))
-		return
 	var preserve_com_access := training.com_active or at_com
 	_open_terminal()
-	if preserve_com_access and mission_active:
+	if preserve_com_access:
 		training.com_active = true
 		training._update_com()
 
 
 func _request_telemetry_access() -> void:
+	var telemetry_station := get_node("TelemetryStation") as Node2D
+	var at_telemetry := player.is_station_in_range(telemetry_station)
 	if training.guide.mission_status == "active":
 		var event := training.guide.current_event()
 		if event == "response":
 			hud.show_message("Stay at COM-01. Select Next Event until Python reports the response; then follow the route to TLM-01.")
 			return
 		if event in ["telemetry", "interpret"]:
-			var telemetry_station := get_node("TelemetryStation") as Node2D
-			if not player.is_station_in_range(telemetry_station):
+			if not at_telemetry:
 				hud.show_message("Go to TLM-01 and press %s. The delivered packet is inspected there." % _input_manager.get_binding_text("interact"))
 				return
+	if not training._telemetry_received and not at_telemetry:
+		hud.show_message("No telemetry packet is available yet. Go to TLM-01 to inspect it after Python returns a response.")
+		return
 	_open_dashboard()
 
 
 func _open_mission_help() -> void:
-	game_menu.open_mission_help(training.mission_contextual_help())
+	game_menu.open_mission_help(training.current_guided_action().help)
 
 
 func _request_mission_restart() -> void:
@@ -379,15 +401,30 @@ func _request_mission_restart() -> void:
 
 
 func _open_dashboard() -> void:
+	var station_inspection_required := training.guide.mission_status == "active" and training.guide.current_event() in ["telemetry", "interpret"]
+	var telemetry_station := get_node("TelemetryStation") as Node2D
+	var at_telemetry := player.is_station_in_range(telemetry_station)
+	if station_inspection_required and not at_telemetry:
+		hud.show_message("Telemetry inspection is available at TLM-01. Return to the station first.")
+		return
+	if not training._telemetry_received and not at_telemetry:
+		hud.show_message("No telemetry packet is available yet. Go to TLM-01 after Python reports a response.")
+		return
 	training.clear_panels()
 	game_menu.close_menu()
 	terminal.visible = false
 	dashboard.visible = true
+	training._update_tutorial_view()
 	player.set_controls_enabled(false)
 	hud.set_interaction_hint()
 	training.telemetry_active = true
 	training.tutorial_event("telemetry_opened")
-	dashboard.set_request_enabled(_api_client.has_session())
+	var at_com := player.is_station_in_range(get_node("ComputerStation"))
+	var can_request := _api_client.has_session() and at_com
+	var request_hint := "Connect the local simulator first."
+	if _api_client.has_session() and not at_com:
+		request_hint = "Go to COM-01 to transmit a new telemetry request."
+	dashboard.set_request_enabled(can_request, request_hint)
 	dashboard.set_status("waiting" if _api_client.has_session() else "lost")
 	if _api_client.has_session():
 		_track(_api_client.read_telemetry(), "telemetry")
@@ -415,6 +452,7 @@ func _open_notebook() -> void:
 	dashboard.hide()
 	game_menu.close_menu()
 	notebook.show()
+	training._update_tutorial_view()
 	player.set_controls_enabled(false)
 	hud.set_interaction_hint()
 	training.tutorial_event("notebook_opened")

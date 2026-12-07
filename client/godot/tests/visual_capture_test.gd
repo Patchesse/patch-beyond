@@ -171,7 +171,14 @@ func _run() -> void:
 	await process_frame
 	await _capture("help-view")
 	game_menu.close_menu()
+	var station_names := {
+		"navigation": "NavigationDesk", "engineering": "EngineeringDesk", "control": "MissionDesk",
+	}
 	for desk in ["navigation", "engineering", "control"]:
+		var station := mission.get_node(station_names[desk]) as Node2D
+		player.global_position = station.global_position + Vector2(0.0, 36.0)
+		for _frame in range(3):
+			await physics_frame
 		mission.training._open_desk(desk)
 		await process_frame
 		var workstation: Control = mission.training.workstation
@@ -246,6 +253,10 @@ func _run() -> void:
 	terminal.visible = false
 	var dashboard := mission.get_node("UI/TelemetryDashboard") as SimulatedTelemetryDashboard
 	dashboard.visible = true
+	mission.training._update_tutorial_view()
+	if training_panel.visible:
+		push_error("The tutorial overlay was not hidden over Telemetry")
+		_failed = true
 	await process_frame
 	await _capture("telemetry-empty")
 	dashboard.visible = false
@@ -268,6 +279,49 @@ func _run() -> void:
 		for _frame in range(3):
 			await process_frame
 		await _capture("main-api-connected")
+		var simulation_toggle := hud.find_child("SimulationDetailsToggle", true, false) as Button
+		if simulation_toggle != null:
+			simulation_toggle.pressed.emit()
+			await process_frame
+			var details_dialog := hud.find_child("SimulationDetailsDialog", true, false) as Control
+			var details_panel := hud.find_child("SimulationDetailsPanel", true, false) as Control
+			var details_scroll := hud.find_child("SimulationDetailsScroll", true, false) as ScrollContainer
+			var viewport := hud.get_viewport_rect()
+			if details_dialog == null or not details_dialog.visible or details_panel == null or details_scroll == null:
+				push_error("Simulation Data and Controls did not open its dedicated panel")
+				_failed = true
+			elif details_panel.get_global_rect().position.x < 0.0 or details_panel.get_global_rect().position.y < 0.0 or details_panel.get_global_rect().end.x > viewport.size.x or details_panel.get_global_rect().end.y > viewport.size.y or details_scroll.get_global_rect().size.y < 160.0:
+				push_error("Simulation Data and Controls is clipped at 1280 × 720")
+				_failed = true
+			for node_name in ["SimulationDetailsClock", "TimeScaleValue", "PendingEventsValue", "NextEventStatus"]:
+				var value := hud.find_child(node_name, true, false) as Label
+				if value == null or value.text.is_empty() or (node_name != "NextEventStatus" and value.text.contains("—")):
+					push_error("Connected Simulation Data and Controls is missing %s" % node_name)
+					_failed = true
+			for node_name in ["PauseButton", "ResumeButton", "NextEventButton", "TimeScalePresets", "CustomTimeScale", "ApplyScaleButton"]:
+				if hud.find_child(node_name, true, false) == null:
+					push_error("Simulation Data and Controls is missing %s" % node_name)
+					_failed = true
+			var navigation_controls := hud.find_child("PanelNavigation", true, false) as Control
+			if details_scroll != null and navigation_controls != null:
+				details_scroll.scroll_vertical = int(details_scroll.get_v_scroll_bar().max_value)
+				await process_frame
+				if not navigation_controls.get_global_rect().intersects(details_scroll.get_global_rect()):
+					push_error("Simulation Data and Controls did not scroll to its navigation controls")
+					_failed = true
+				details_scroll.scroll_vertical = 0
+				await process_frame
+			await _capture("simulation-data-and-controls")
+			var close_details := hud.find_child("CloseSimulationDetailsButton", true, false) as Button
+			if close_details == null:
+				push_error("Simulation Data and Controls did not provide a close action")
+				_failed = true
+			else:
+				close_details.pressed.emit()
+				await process_frame
+				if details_dialog.visible:
+					push_error("Simulation Data and Controls did not close cleanly")
+					_failed = true
 	else:
 		print("SKIP: connected HUD screenshot (local API unavailable or session already active)")
 	DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
@@ -322,7 +376,7 @@ func _check_layout(hud: Control, expected_size: Vector2i) -> void:
 					sidebar.get_global_rect(),
 				])
 				_failed = true
-	var scroll := hud.find_child("SimulationSidebarScroll", true, false) as Control
+	var scroll := hud.find_child("SimulationDetailsScroll", true, false) as Control
 	if sidebar != null and scroll != null:
 		for node_name in ["MissionMetrics", "SimulationActions", "PanelNavigation"]:
 			var grid := hud.find_child(node_name, true, false) as Control
@@ -344,7 +398,12 @@ func _capture(file_name: String) -> void:
 		_failed = true
 		return
 	var path := _output_directory.path_join("%s.png" % file_name)
-	var error := image.save_png(path)
+	var error: int = image.save_png(path)
+	for _attempt in range(2):
+		if error == OK:
+			break
+		await process_frame
+		error = image.save_png(path)
 	if error != OK:
 		push_error("Could not save screenshot %s: %s" % [path, error])
 		_failed = true

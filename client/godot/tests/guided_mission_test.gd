@@ -150,6 +150,16 @@ func _run() -> void:
 	_expect(training.mission_description().contains("TLM-01") and training.mission_description().contains("Python provenance"), "Step 6 did not explain the TLM-01 inspection action")
 	await _wait_event("interpret")
 	_expect(guide.required_completed() == 6, "Receiving telemetry should complete the sixth objective")
+	var telemetry_request_button := mission.dashboard.find_child("RequestTelemetryButton", true, false) as Button
+	var request_contexts_before: int = mission._request_context.size()
+	_expect(telemetry_request_button != null and telemetry_request_button.disabled and telemetry_request_button.tooltip_text.contains("COM-01"), "TLM allowed a new command request instead of directing the player to COM-01")
+	mission._request_telemetry_command()
+	_expect(mission._request_context.size() == request_contexts_before, "A telemetry request bypassed COM-01 from the TLM dashboard")
+	var interpretation_target := mission.dashboard.find_child("TelemetryStatus_nominal", true, false) as Control
+	var guided_indicator := training.get("_guided_indicator") as GuidedActionIndicator
+	var interpretation_action: GuidedAction = training.current_guided_action()
+	_expect(interpretation_target != null and guided_indicator.get("_target") == interpretation_target, "Step 7 guidance did not point at the Python-confirmed interpretation control")
+	_expect(interpretation_action.control_target_path == mission.get_path_to(interpretation_target), "Step 7 GuidedAction did not expose the interpretation control path")
 	await _capture("training-telemetry")
 	_expect(mission.dashboard.find_child("TelemetrySpacecraftVisualization", true, false) != null, "Telemetry screen is missing the spacecraft visualization")
 	_expect(mission.dashboard.find_child("TelemetryHistoryToggle", true, false) != null, "Telemetry screen is missing the expandable history view")
@@ -187,6 +197,15 @@ func _run() -> void:
 	await process_frame
 	_expect(not mission.game_menu.visible and mission.player.get("_controls_enabled"), "Back to Game did not restore exploration")
 	_expect(guide.mission_status == "completed" and guide.required_completed() == 8, "Leaving the completion screen cleared completed progress")
+	_expect(training._telemetry_received, "Mission completion did not retain the received telemetry for later global review")
+	mission._request_telemetry_access()
+	for _frame in range(30):
+		if mission.dashboard.find_child("MeasurementCard_1", true, false) != null:
+			break
+		await process_frame
+	_expect(mission.dashboard.visible and mission.dashboard.find_child("MeasurementCard_1", true, false) != null, "Previously received telemetry was not reviewable from MCC after mission completion")
+	_expect(guide.required_completed() == 8, "Global telemetry review changed completed mission progress")
+	mission._close_station_panel()
 	mission._open_mission_info()
 	_expect(mission.game_menu.current_view == "mission", "Mission Overview did not open")
 	_expect(mission.game_menu._mission_summary.get("required_total") == 8, "Mission Overview used a different denominator")

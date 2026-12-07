@@ -49,8 +49,22 @@ func _run() -> void:
 		"commands": [{"command_id": "command-a", "command_type": "request_telemetry", "status": "completed", "response_time_s": 2.25}],
 	})
 	_expect(guide.current_event() == "arrival", "A stale session response advanced a current objective")
+	var completed_response := {
+		"session_id": "session-a",
+		"commands": [{
+			"command_id": "command-a", "command_type": "request_telemetry", "status": "completed",
+			"scheduled_arrival_time_s": 1.0, "submission_time_s": 0.0, "response_time_s": 2.25,
+		}],
+	}
+	guide.ingest_state(completed_response, false)
+	_expect(guide.current_event() == "arrival", "Step 6 advanced while Patchesse was away from COM-01")
+	_expect(guide.command_id == "command-a", "An out-of-location response was discarded instead of deferred")
+	guide.ingest_state(completed_response, true)
+	_expect(guide.current_event() == "telemetry", "Returning to COM-01 did not accept the pending response and advance to TLM-01")
+	_expect(guide.current_objective_id == "receive-response" and guide.required_completed() == 5, "Step 6 left its required objective or changed the fixed objective count")
+	_expect(guide.record("telemetry") and guide.required_completed() == 6, "Step 6 did not finish only after the TLM-01 telemetry event")
 	_expect(not guide.record("processing"), "Processing evidence arrived out of order")
-	for event in ["arrival", "processing", "response", "telemetry", "interpret", "review", "complete"]:
+	for event in ["interpret", "review", "complete"]:
 		_expect(guide.record(event), "Expected mission evidence was not accepted: %s" % event)
 	_expect(guide.required_completed() == 8, "Mission 00 should finish at exactly 8/8")
 	_expect(guide.mission_status == "completed", "The completed state was not retained")

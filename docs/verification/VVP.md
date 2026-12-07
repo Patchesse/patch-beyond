@@ -150,6 +150,34 @@ The latest guided-mission rerun passed without screenshot capture. A rerun with
 the separate rendered visual-capture test passed and refreshed the launch/menu
 screenshots. No gameplay assertion failed in the no-capture guided run.
 
+### Interactive tutorial synchronization and simulation panel — 7 December 2026
+
+The added diagnosis, per-acceptance status, mission step 6 walkthrough, changed
+files and remaining manual checks are recorded in
+[`phase-b-tutorial-synchronization-report.md`](../research/phase-b-tutorial-synchronization-report.md).
+The original 18/31 manual acceptance result and its thirteen unresolved IDs
+remain visible there; automated evidence does not convert developer acceptance
+to a pass.
+
+| Check | Result and scope |
+|---|---|
+| Godot headless import and GDScript parse | PASS after the GuidedAction pointer and simulation dialog changes. Godot printed an intermittent Windows safe-save warning for its profile/cache, but finished the import successfully. |
+| `mission_location_authorization_test.gd` | PASS: station-specific access, current-action strip, stable MCC button target, click-through protection, reduced-motion mode, COM/TLM checks. |
+| `mission_progress_test.gd` | PASS: fixed 8/8 denominator, unique evidence, sequence, rejected/stale events, optional tasks, reset and tutorial separation. |
+| `navigation_guidance_test.gd` | PASS: walkable AStar routes, closed-door stop, route update and route hiding while UI is open. |
+| `movement_smoke_test.gd` with fresh Python API | PASS: actual movement, collisions, interaction, UI recovery, 10-second crouch hold, clock-pause independence and API. |
+| `phase_b_functional_test.gd` with fresh Python API | PASS: tutorial actions, settings including reduce-motion, rebinding, focus/Escape, clock actions, commands, telemetry and reset. |
+| `guided_mission_test.gd` with fresh Python API | PASS: all eight mandatory objectives, Python response, station traversal/collisions, optional NAV, review/completion and reset. |
+| `visual_capture_test.gd` with fresh Python API | PASS: five window sizes, fullscreen, 1280×720 simulation panel values and controls, scroll-to-navigation and close. The capture is [`simulation-data-and-controls.png`](screenshots/simulation-data-and-controls.png); the MCC pointer is visible in [`workstation-control.png`](screenshots/workstation-control.png). |
+| Python Phase A/B checks | PASS from the preceding run: `pytest` 90/90, Ruff format/lint, strict mypy, `pip check` and CLI. This iteration changed Godot only; no Python scientific source was modified. |
+
+The simulation dialog reads authoritative values from the existing Python API;
+an empty event queue is shown as “Next event: —”. The visual run used OpenGL 3.3
+on an NVIDIA RTX 2050. Physical keyboard/mouse acceptance, screen-reader use,
+full contrast review, localization and art approval remain manual. A transient
+PNG save warning occurred on one earlier capture attempt; retry succeeded, and
+the latest full visual run exited 0.
+
 ## Phase B guidance and operations repair — 6 December 2026
 
 ### Root cause

@@ -44,6 +44,8 @@ func _run() -> void:
 	(launch_actions.get("tutorial") as Button).pressed.emit()
 	await process_frame
 	_check(mission.training.tutorial_active and mission.training.tutorial_index == 0, "Start Tutorial did not begin the movement lesson")
+	var movement_action: GuidedAction = mission.training.current_guided_action()
+	_check(movement_action.is_valid() and movement_action.id == "tutorial.movement", "Tutorial did not expose its stable GuidedAction")
 	var tutorial_start: Vector2 = mission.get_node("Player").global_position
 	Input.action_press("move_right")
 	for _frame in range(18):
@@ -59,12 +61,24 @@ func _run() -> void:
 	var tutorial_player := mission.get_node("Player") as PatchessePlayer
 	_check(mission.training.tutorial_index == 1 and str(mission.training.TUTORIAL_LESSONS[1]["id"]) == "mission_start", "The tutorial did not teach mission initiation after movement")
 	mission.training._update_objective_route()
-	var tutorial_route: PackedVector2Array = mission.get_node("FacilityLayout").get("_route")
-	_check(not tutorial_route.is_empty() and tutorial_route[-1].distance_to(Vector2(214.0, 460.0)) < 20.0, "The mission-start tutorial did not guide Patchesse to MCC-01")
-	tutorial_player.global_position = Vector2(214.0, 470.0)
+	var facility_layout := mission.get_node("FacilityLayout")
+	var tutorial_route: PackedVector2Array = facility_layout.get("_route")
+	var mission_desk := mission.get_node("MissionDesk") as MissionStation
+	var desk_interaction_point := mission_desk.interaction_target()
+	var desk_approach := desk_interaction_point + (tutorial_player.global_position - desk_interaction_point).normalized() * 48.0
+	_check(
+		not tutorial_route.is_empty() and tutorial_route[-1].distance_to(desk_approach) < 48.0,
+		"The mission-start tutorial did not route to the scene-relative MCC approach point: %s" % tutorial_route
+	)
+	tutorial_player.global_position = mission_desk.global_position + Vector2(0.0, 36.0)
+	for _frame in range(3):
+		await physics_frame
 	mission.training._open_desk("control")
 	var start_mission_action: Button = mission.training.workstation._actions.get_child(0) as Button
 	_check(start_mission_action != null and start_mission_action.text == "Start Mission", "Mission initiation lesson did not expose the MCC action")
+	_check(not mission.training.get("_tutorial_panel").visible, "Tutorial overlay remained over the MCC workstation")
+	var mission_guidance: Label = mission.training.workstation.find_child("GuidedActionText", true, false)
+	_check(mission_guidance != null and mission_guidance.text.contains("CURRENT ACTION"), "MCC did not show its embedded current action")
 	if start_mission_action != null:
 		start_mission_action.pressed.emit()
 	if not await _wait_for_session():
@@ -154,6 +168,10 @@ func _run() -> void:
 	_check(not _hud_button(hud, "ResumeButton").disabled, "Resume should be enabled while paused")
 	_check(_hud_button(hud, "NextEventButton").disabled, "Next Event should be disabled without pending events")
 	var session_before_tutorial := _api_client.session_token
+	var mission_desk_for_resume := mission.get_node("MissionDesk") as Node2D
+	player.global_position = mission_desk_for_resume.global_position + Vector2(0.0, 36.0)
+	for _frame in range(3):
+		await physics_frame
 	mission.training._open_desk("control")
 	var start_mission_button: Button = mission.training.workstation._actions.get_child(0) as Button
 	_check(start_mission_button != null and start_mission_button.text == "Resume Mission", "MCC did not offer Resume Mission for the active session")
@@ -249,6 +267,10 @@ func _run() -> void:
 		var preset_state := await _wait_for_state("paused", -1.0, factor)
 		_check(not preset_state.is_empty(), "Time scale preset ×%s did not update Python" % factor)
 
+	var computer_station_for_terminal := mission.get_node("ComputerStation") as Node2D
+	player.global_position = computer_station_for_terminal.global_position + Vector2(0.0, 36.0)
+	for _frame in range(3):
+		await physics_frame
 	_hud_button(hud, "TerminalButton").pressed.emit()
 	await process_frame
 	_check(terminal.visible, "Terminal shortcut button did not open the terminal")
@@ -331,7 +353,7 @@ func _run() -> void:
 	_check(_hud_button(hud, "NextEventButton").disabled, "Next Event should disable after the event queue is empty")
 
 	await _check_reset_confirmation(mission, game_menu)
-	await _check_telemetry_button(hud, dashboard)
+	await _check_telemetry_button(mission, hud, dashboard)
 	_check(bool(player.get("_controls_enabled")), "Closing telemetry did not restore player controls")
 	_check(_hud_button(hud, "ConnectButton").has_focus(), "Closing telemetry did not restore HUD keyboard focus")
 	await _check_quit_action()
@@ -417,9 +439,11 @@ func _check_settings(game_menu: MissionGameMenu) -> void:
 	var resolution := game_menu.find_child("ResolutionSelector", true, false) as OptionButton
 	var mode := game_menu.find_child("WindowModeSelector", true, false) as OptionButton
 	var scale := game_menu.find_child("UIScaleSlider", true, false) as HSlider
+	var reduced_motion := game_menu.find_child("ReduceMotion", true, false) as CheckButton
 	_check(resolution != null and resolution.item_count == 6, "Resolution settings were unavailable")
 	_check(mode != null and mode.item_count == 2, "Window mode settings were unavailable")
 	_check(scale != null, "UI scale setting was unavailable")
+	_check(reduced_motion != null, "Reduced-motion accessibility preference was unavailable")
 	if resolution != null:
 		resolution.select(2)
 		resolution.item_selected.emit(2)
@@ -431,6 +455,12 @@ func _check_settings(game_menu: MissionGameMenu) -> void:
 	if scale != null:
 		scale.value = 1.2
 		_check(is_equal_approx(_input_manager.get_ui_scale(), 1.2), "UI scale slider did not update the display preference")
+	if reduced_motion != null:
+		var original_reduced_motion := _input_manager.get_reduced_motion_enabled()
+		reduced_motion.button_pressed = not original_reduced_motion
+		reduced_motion.toggled.emit(not original_reduced_motion)
+		_check(_input_manager.get_reduced_motion_enabled() != original_reduced_motion, "Reduced-motion setting did not update accessibility preferences")
+		_input_manager.set_reduced_motion_enabled(original_reduced_motion)
 	_input_manager.set_display_resolution(original_resolution)
 	_input_manager.set_display_mode(original_mode)
 	_input_manager.set_ui_scale(original_scale)
@@ -463,16 +493,37 @@ func _check_shortcuts(
 	_check(game_menu.find_child("MenuAction_notebook", true, false) != null, "Mission Information did not expose the Operations Notebook")
 	game_menu.close_menu()
 	await process_frame
+	var player := mission.get_node("Player") as PatchessePlayer
+	var initial_mission_event: String = mission.training.guide.current_event()
 	_send_key(KEY_F3, true)
 	await process_frame
 	_send_key(KEY_F3, false)
 	await process_frame
-	_check(mission.get_node("UI/TelemetryDashboard").visible, "F3 did not open telemetry")
+	_check(not mission.get_node("UI/TelemetryDashboard").visible, "F3 opened TLM-01 while Patchesse was outside its range")
+	_check(mission.training.guide.current_event() == initial_mission_event, "F3 away from TLM-01 advanced the mission")
+	var telemetry_station := mission.get_node("TelemetryStation") as Node2D
+	player.global_position = telemetry_station.global_position + Vector2(0.0, 36.0)
+	for _frame in range(3):
+		await physics_frame
+	_send_key(KEY_F3, true)
+	await process_frame
+	_send_key(KEY_F3, false)
+	await process_frame
+	_check(mission.get_node("UI/TelemetryDashboard").visible, "F3 did not open telemetry while Patchesse was at TLM-01")
 	_send_key(KEY_ESCAPE, true)
 	await process_frame
 	_send_key(KEY_ESCAPE, false)
 	await process_frame
 	_check(not mission.get_node("UI/TelemetryDashboard").visible, "Escape did not close telemetry")
+	_send_key(KEY_F4, true)
+	await process_frame
+	_send_key(KEY_F4, false)
+	await process_frame
+	_check(not mission.get_node("UI/CommandTerminal").visible, "F4 opened COM-01 while Patchesse was away from its range")
+	var computer_station := mission.get_node("ComputerStation") as Node2D
+	player.global_position = computer_station.global_position + Vector2(0.0, 36.0)
+	for _frame in range(3):
+		await physics_frame
 	_send_key(KEY_F4, true)
 	await process_frame
 	_send_key(KEY_F4, false)
@@ -656,7 +707,12 @@ func _check_reset_confirmation(mission: Node2D, game_menu: MissionGameMenu) -> v
 	await process_frame
 
 
-func _check_telemetry_button(hud: MissionControlHud, dashboard: SimulatedTelemetryDashboard) -> void:
+func _check_telemetry_button(mission: Node2D, hud: MissionControlHud, dashboard: SimulatedTelemetryDashboard) -> void:
+	var player := mission.get_node("Player") as PatchessePlayer
+	var telemetry_station := mission.get_node("TelemetryStation") as Node2D
+	player.global_position = telemetry_station.global_position + Vector2(0.0, 36.0)
+	for _frame in range(3):
+		await physics_frame
 	_hud_button(hud, "TelemetryButton").pressed.emit()
 	await process_frame
 	_check(dashboard.visible, "Telemetry HUD button did not open the dashboard")

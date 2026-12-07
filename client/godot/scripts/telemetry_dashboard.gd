@@ -19,6 +19,8 @@ var _history_toggle: Button
 var _spacecraft: SpacecraftVisualization
 var _identity: Label
 var _receipt: Label
+var _guidance: Label
+const DASHBOARD_TITLE := "TLM-01 · Telemetry"
 
 
 func _ready() -> void:
@@ -32,6 +34,11 @@ func _ready() -> void:
 	$Panel/Margin/Column/CloseButton.pressed.connect(func() -> void: close_requested.emit())
 	var column := $Panel/Margin/Column
 	column.add_theme_constant_override("separation", 4)
+	_guidance = $Panel/Margin/Column/Title as Label
+	_guidance.text = DASHBOARD_TITLE
+	_guidance.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_guidance.add_theme_font_size_override("font_size", 18)
+	_guidance.add_theme_color_override("font_color", Color("d3eaf1"))
 	_identity = Label.new()
 	_identity.name = "SpacecraftIdentity"
 	_identity.text = "Fictional training probe · awaiting packet"
@@ -87,6 +94,7 @@ func _ready() -> void:
 	_interpretation.add_child(answers)
 	for value in ["nominal", "degraded", "safe_mode", "failed"]:
 		var answer := Button.new()
+		answer.name = "TelemetryStatus_%s" % value
 		answer.text = value
 		answer.pressed.connect(func() -> void: interpretation_selected.emit(value))
 		answers.add_child(answer)
@@ -101,6 +109,13 @@ func show_interpretation(enabled: bool) -> void:
 
 func set_interpretation_feedback(message: String) -> void:
 	_interpretation_feedback.text = message
+
+
+func set_guidance(message: String) -> void:
+	if is_instance_valid(_guidance):
+		var clean_text := message.strip_edges()
+		_guidance.text = "%s  ·  %s" % [DASHBOARD_TITLE, clean_text] if not clean_text.is_empty() else DASHBOARD_TITLE
+		_guidance.tooltip_text = clean_text
 
 
 func _filter_measurements(query: String) -> void:
@@ -133,8 +148,9 @@ func set_status(status: String) -> void:
 	_status.add_theme_color_override("font_color", status_color)
 
 
-func set_request_enabled(enabled: bool) -> void:
+func set_request_enabled(enabled: bool, unavailable_reason := "") -> void:
 	_request_button.disabled = not enabled
+	_request_button.tooltip_text = "" if enabled else unavailable_reason
 
 
 func set_simulation_time(current_time_s: float) -> void:

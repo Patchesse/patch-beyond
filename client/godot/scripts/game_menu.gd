@@ -406,6 +406,12 @@ func _build_settings() -> void:
 	hints.button_pressed = _input_manager.get_show_control_hints()
 	hints.toggled.connect(_input_manager.set_show_control_hints)
 	_content.add_child(hints)
+	var reduced_motion := CheckButton.new()
+	reduced_motion.name = "ReduceMotion"
+	reduced_motion.text = "Reduce motion (static guidance indicators)"
+	reduced_motion.button_pressed = _input_manager.get_reduced_motion_enabled()
+	reduced_motion.toggled.connect(_input_manager.set_reduced_motion_enabled)
+	_content.add_child(reduced_motion)
 	_add_action_button(tr("MENU_BACK"), "menu")
 
 

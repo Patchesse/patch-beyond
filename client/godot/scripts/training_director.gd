@@ -3,6 +3,8 @@ extends Node
 const GUIDE = preload("res://scripts/guided_mission.gd")
 const DESK = preload("res://scripts/training_workstation.gd")
 const DOOR = preload("res://scripts/facility_door.gd")
+const GUIDED_ACTION = preload("res://scripts/guided_action.gd")
+const GUIDED_ACTION_INDICATOR = preload("res://scripts/guided_action_indicator.gd")
 const TUTORIAL_PREFERENCES_PATH := "user://tutorial.cfg"
 const OBJECTIVE_TARGETS := {
 	"mission_start": "MissionDesk", "approach_door": "CommunicationsDoor",
@@ -10,12 +12,12 @@ const OBJECTIVE_TARGETS := {
 	"link_read": "ComputerStation", "command": "ComputerStation", "departure": "ComputerStation",
 	"arrival": "ComputerStation", "processing": "ComputerStation", "response": "ComputerStation",
 	"telemetry": "TelemetryStation", "interpret": "TelemetryStation", "review": "MissionDesk", "complete": "MissionDesk",
+	"navigation_open": "NavigationDesk",
 }
-const OBJECTIVE_ROUTE_POINTS := {
-	"MissionDesk": Vector2(214, 460),
-	"CommunicationsDoor": Vector2(480, 568),
-	"ComputerStation": Vector2(480, 366),
-	"TelemetryStation": Vector2(858, 129),
+const TUTORIAL_TARGETS := {
+	"mission_start": "MissionDesk", "door": "CommunicationsDoor",
+	"computer": "ComputerStation", "command": "ComputerStation",
+	"telemetry": "TelemetryStation",
 }
 const TUTORIAL_LESSONS := [
 	{"id": "movement", "title": "Tutorial 01 · Movement"},
@@ -33,6 +35,8 @@ const TUTORIAL_LESSONS := [
 ]
 
 var guide := GUIDE.new()
+var _guided_action: GuidedAction
+var _guided_indicator: GuidedActionIndicator
 var workstation: PanelContainer
 var com_active := false
 var telemetry_active := false
@@ -74,12 +78,14 @@ var _tutorial_preferences := ConfigFile.new()
 
 func setup(mission: Node2D) -> void:
 	_mission = mission
+	_guided_action = GUIDED_ACTION.new()
 	_shield = ColorRect.new()
 	_shield.color = Color(0.01, 0.025, 0.045, 0.75)
 	_shield.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_shield.hide()
 	_mission.get_node("UI").add_child(_shield)
 	workstation = DESK.new()
+	workstation.name = "GuidanceWorkstation"
 	workstation.hide()
 	_mission.get_node("UI").add_child(workstation)
 	workstation.anchor_left = 0.17
@@ -105,12 +111,19 @@ func setup(mission: Node2D) -> void:
 	_mission.hud.guidance_changed.connect(_set_assistance)
 	_mission.terminal.acknowledge_link.connect(func() -> void:
 		if com_active and not _state.get("link", {}).is_empty():
-			guide.record("link_read")
+			_record_mission_event("link_read")
 	)
 	_mission.dashboard.interpretation_selected.connect(_interpret)
+	var input_manager := _mission.get_node("/root/InputManager") as PatchBeyondInputManager
+	input_manager.reduced_motion_changed.connect(_on_reduced_motion_changed)
 	_mission.get_node("CommunicationsDoor").set_locked(true)
 	_render()
 	_build_tutorial_panel()
+	_guided_indicator = GUIDED_ACTION_INDICATOR.new()
+	_guided_indicator.name = "GuidedActionIndicator"
+	_guided_indicator.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_guided_indicator.z_index = 100
+	_mission.get_node("UI").add_child(_guided_indicator)
 	_check_first_launch()
 
 
@@ -156,13 +169,13 @@ func apply_state(state: Dictionary) -> void:
 			_mission._close_station_panel()
 	if tutorial_active:
 		_observe_tutorial_command(state)
-	else:
-		guide.ingest_state(state)
+	guide.ingest_state(state, _event_station_authorized(guide.current_event()))
 	_update_com()
 	if workstation.visible:
 		workstation.update_body(_desk_body(_current_desk))
 		workstation.update_details(_desk_details(_current_desk))
 		workstation.update_state(_state if guide.connected else {}, _state.get("link", {}) if guide.connected else {}, guide.connected)
+		workstation.update_guidance(current_guided_action().prompt)
 
 func record_events(items: Array) -> void:
 	_events = items
@@ -170,14 +183,16 @@ func record_events(items: Array) -> void:
 		workstation.update_body(_desk_body("control"))
 
 func nearby(station: Node2D) -> void:
-	if not tutorial_active and station == _mission.get_node("CommunicationsDoor"):
-		guide.record("approach_door")
+	if station == _mission.get_node("CommunicationsDoor"):
+		_record_mission_event("approach_door")
 		if station.state == DOOR.State.OPEN:
-			guide.record("door_open")
-	if not tutorial_active and station == _mission.get_node("ComputerStation"):
+			_record_mission_event("door_open")
+	if station == _mission.get_node("ComputerStation"):
 		if _mission.get_node("CommunicationsDoor").state == DOOR.State.OPEN:
-			guide.record("door_open")
-		guide.record("com_near")
+			_record_mission_event("door_open")
+		_record_mission_event("com_near")
+	if not _state.is_empty():
+		guide.ingest_state(_state, _event_station_authorized(guide.current_event()))
 
 func use(station: Node2D) -> bool:
 	if station is DOOR:
@@ -191,16 +206,15 @@ func use(station: Node2D) -> bool:
 			com_active = true
 			if tutorial_active:
 				tutorial_event("computer_opened", "terminal")
-			else:
-				guide.record("com_open")
+			_record_mission_event("com_open")
 			_update_com()
 		"telemetry":
 			_mission._open_dashboard()
 			telemetry_active = true
 			tutorial_event("telemetry_opened")
 		"reception", "control", "navigation", "engineering":
-			if station.station_id == "navigation" and not tutorial_active:
-				guide.record("navigation_open")
+			if station.station_id == "navigation":
+				_record_mission_event("navigation_open")
 			_open_desk(station.station_id)
 		_:
 			return false
@@ -213,15 +227,14 @@ func clear_panels() -> void:
 	_shield.hide()
 	_mission.dashboard.show_interpretation(false)
 	_update_com()
+	_update_tutorial_view()
 
 func telemetry_loaded(payload: Dictionary) -> void:
 	if not telemetry_active:
 		return
-	if tutorial_active:
-		if _tutorial_response_received and not _tutorial_packet.is_empty() and payload.get("packets", []).has(_tutorial_packet):
-			_tutorial_telemetry_available = true
-			_maybe_complete_tutorial_telemetry()
-		return
+	if tutorial_active and _tutorial_response_received and not _tutorial_packet.is_empty() and payload.get("packets", []).has(_tutorial_packet):
+		_tutorial_telemetry_available = true
+		_maybe_complete_tutorial_telemetry()
 	var result: Dictionary = guide.command_record.get("result", {})
 	var packet: Dictionary = result.get("data", {}).get("telemetry", {})
 	if packet.is_empty() or not payload.get("packets", []).has(packet):
@@ -231,15 +244,15 @@ func telemetry_loaded(payload: Dictionary) -> void:
 			continue
 		_interpretation = str(measurement.get("value", ""))
 		_telemetry_received = not _interpretation.is_empty()
-		if _telemetry_received and not tutorial_active:
-			guide.record("telemetry")
+		if _telemetry_received:
+			_record_mission_event("telemetry")
 		break
 
 func _interpret(value: String) -> void:
-	if tutorial_active or not telemetry_active or not _telemetry_received or guide.current_event() != "interpret":
+	if not telemetry_active or not _telemetry_received or guide.current_event() != "interpret":
 		return
 	if value == _interpretation:
-		guide.record("interpret")
+		_record_mission_event("interpret")
 		_mission.dashboard.set_interpretation_feedback("Correct. The delivered packet reports %s." % value)
 	else:
 		_mission.dashboard.set_interpretation_feedback("Check the status value and provenance in the delivered packet, then try again.")
@@ -248,11 +261,20 @@ func _door_changed(door: Node2D) -> void:
 	if door == _mission.get_node("CommunicationsDoor") and door.state == DOOR.State.OPEN:
 		if tutorial_active:
 			tutorial_event("door_open")
-		else:
-			guide.record("door_open")
+		_record_mission_event("door_open")
 	_mission._on_nearby_station_changed(_mission.player.get_nearest_station())
 
 func _open_desk(id: String) -> void:
+	var station_names := {
+		"reception": "Reception", "control": "MissionDesk",
+		"navigation": "NavigationDesk", "engineering": "EngineeringDesk",
+	}
+	if not station_names.has(id):
+		return
+	var station := _mission.get_node(station_names[id]) as Node2D
+	if not _mission.player.is_station_in_range(station):
+		_mission.hud.show_message("Go to %s and press %s to use this station." % [tr(station.title_key), _mission._input_manager.get_binding_text("interact")])
+		return
 	_mission._close_station_panel()
 	_mission.game_menu.close_menu()
 	_current_desk = id
@@ -264,37 +286,39 @@ func _open_desk(id: String) -> void:
 	}
 	var action := ""
 	var caption := ""
-	var mission_start_lesson := tutorial_active and tutorial_index >= 0 and str(TUTORIAL_LESSONS[tutorial_index]["id"]) == "mission_start"
-	if (not tutorial_active or mission_start_lesson) and id == "control" and guide.mission_status in ["not_started", "available"]:
+	if id == "control" and guide.mission_status in ["not_started", "available"]:
 		action = "start_mission"
 		caption = "Start Mission"
-	elif (not tutorial_active or mission_start_lesson) and id == "control" and guide.mission_status == "active" and guide.current_event() in ["review", "complete"]:
+	elif id == "control" and guide.mission_status == "active" and guide.current_event() in ["review", "complete"]:
 		if guide.current_event() == "review":
-			guide.record("review")
+			_record_mission_event("review")
 		if guide.current_event() == "complete":
 			action = "complete"
 			caption = "Acknowledge results"
-	elif (not tutorial_active or mission_start_lesson) and id == "control" and guide.mission_status == "active":
+	elif id == "control" and guide.mission_status == "active":
 		action = "resume_mission"
 		caption = "Resume Mission"
 	workstation.present_station(
 		titles[id], _desk_body(id), _desk_details(id), id, _state if guide.connected else {},
 		_state.get("link", {}) if guide.connected else {}, guide.connected, action, caption
 	)
+	workstation.update_guidance(current_guided_action().prompt)
 	_shield.show()
 	_mission.player.set_controls_enabled(false)
 	_mission.hud.set_interaction_hint()
+	_update_tutorial_view()
 	if id == "control" and guide.connected and not guide.session_id.is_empty():
 		_mission._track(_mission._api_client.read_events(), "training_events")
 
 func _desk_action(action: String) -> void:
-	var mission_start_lesson := tutorial_active and tutorial_index >= 0 and str(TUTORIAL_LESSONS[tutorial_index]["id"]) == "mission_start"
-	if tutorial_active and not mission_start_lesson:
+	var station := _mission.get_node("MissionDesk") as Node2D
+	if not _mission.player.is_station_in_range(station):
+		_mission.hud.show_message("Mission actions are available at MCC-01. Return to Mission Control.")
 		return
 	if action in ["start_mission", "resume_mission"]:
 		_mission.start_mission_from_mcc()
 		return
-	if guide.record(action):
+	if _record_mission_event(action):
 		if guide.mission_status == "completed":
 			_mission._close_station_panel()
 			_mission.game_menu.open_mission_complete(guide.summary())
@@ -381,30 +405,42 @@ func _render() -> void:
 	_update_com()
 	_mission.dashboard.show_interpretation(telemetry_active and guide.current_event() == "interpret")
 	var event := guide.current_event()
-	var panel_open: bool = _mission.terminal.visible or _mission.dashboard.visible or workstation.visible or _mission.notebook.visible or _mission.game_menu.is_menu_open()
-	_marker.visible = not tutorial_active and not panel_open and guide.assistance < 2 and OBJECTIVE_TARGETS.has(event)
+	var panel_open: bool = _mission.terminal.visible or _mission.dashboard.visible or workstation.visible or _mission.notebook.visible or _mission.game_menu.is_menu_open() or _mission.hud.is_simulation_details_open()
+	var guided_action := current_guided_action()
+	var target_name := str(guided_action.target_path)
+	if target_name.is_empty() and OBJECTIVE_TARGETS.has(event):
+		target_name = str(OBJECTIVE_TARGETS[event])
+	_marker.visible = not panel_open and guide.assistance < 2 and not target_name.is_empty()
 	if _marker.visible:
-		var target := _mission.get_node(OBJECTIVE_TARGETS[event]) as Node2D
+		var target := _mission.get_node_or_null(target_name) as Node2D
+		if target == null:
+			_marker.hide()
+			return
 		_marker.position = target.position + Vector2(-36, -100)
-		_marker.text = "◆ " + str(mission_summary.get("current_station", ""))
+		_marker.text = "◆ " + (str(mission_summary.get("current_station", "")) if not tutorial_active else str(guided_action.interface_id).to_upper())
 	_update_objective_route()
 
 
 func _update_objective_route() -> void:
 	var layout := _mission.get_node("FacilityLayout")
 	var event := guide.current_event()
+	var target_name := ""
 	if tutorial_active:
-		var mission_start_lesson := tutorial_index >= 0 and str(TUTORIAL_LESSONS[tutorial_index]["id"]) == "mission_start"
-		if not mission_start_lesson:
-			layout.clear_navigation_route()
-			return
-		event = "mission_start"
-	var panel_open: bool = _mission.terminal.visible or _mission.dashboard.visible or workstation.visible or _mission.notebook.visible or _mission.game_menu.is_menu_open()
-	if guide.assistance >= 2 or panel_open or not OBJECTIVE_TARGETS.has(event):
+		target_name = str(current_guided_action().target_path)
+	if target_name.is_empty():
+		target_name = str(OBJECTIVE_TARGETS.get(event, ""))
+	var panel_open: bool = _mission.terminal.visible or _mission.dashboard.visible or workstation.visible or _mission.notebook.visible or _mission.game_menu.is_menu_open() or _mission.hud.is_simulation_details_open()
+	if guide.assistance >= 2 or panel_open or target_name.is_empty():
 		layout.clear_navigation_route()
 		return
-	var target_name := str(OBJECTIVE_TARGETS[event])
-	var target_position: Vector2 = OBJECTIVE_ROUTE_POINTS.get(target_name, (_mission.get_node(target_name) as Node2D).global_position)
+	var target_node := _mission.get_node(target_name) as Node2D
+	var target_position := target_node.global_position
+	if target_node is MissionStation:
+		var interaction_target: Vector2 = target_node.interaction_target()
+		var approach_direction: Vector2 = _mission.player.global_position - interaction_target
+		if is_zero_approx(approach_direction.length_squared()):
+			approach_direction = Vector2.DOWN
+		target_position = interaction_target + approach_direction.normalized() * 48.0
 	if target_name.ends_with("Door"):
 		var door := _mission.get_node(target_name) as Node2D
 		var side := signf(_mission.player.global_position.y - door.global_position.y)
@@ -414,8 +450,137 @@ func _update_objective_route() -> void:
 	layout.set_navigation_route(_mission.player.global_position, target_position)
 
 func _update_com() -> void:
-	var instruction := tutorial_instruction() if tutorial_active else mission_description()
-	_mission.terminal.update_training(_state if guide.connected else {}, instruction, com_active)
+	var action := current_guided_action()
+	_mission.terminal.update_training(_state if guide.connected else {}, action.prompt, com_active)
+	_mission.dashboard.set_guidance(action.prompt)
+	if is_instance_valid(workstation) and workstation.visible:
+		workstation.update_guidance(action.prompt)
+	if is_instance_valid(_guided_indicator):
+		var input_manager := _mission.get_node("/root/InputManager") as PatchBeyondInputManager
+		_guided_indicator.set_target(_find_guided_control_target(), input_manager.get_reduced_motion_enabled())
+
+
+func _find_guided_control_target() -> Control:
+	if is_instance_valid(workstation) and workstation.visible:
+		return workstation.find_child("StationActionButton", true, false) as Control
+	var event := guide.current_event()
+	if _mission.terminal.visible:
+		if event in ["departure", "arrival", "processing", "response"] or (tutorial_active and tutorial_index == 8 and _tutorial_clock_evidence.size() >= 2):
+			return _mission.terminal.find_child("TerminalNextEventButton", true, false) as Control
+		if event == "link_read":
+			return _mission.terminal.find_child("AcknowledgeLinkButton", true, false) as Control
+		if event == "command" or (tutorial_active and tutorial_index == 7):
+			var entry := _mission.terminal.find_child("Entry", true, false) as LineEdit
+			if entry != null and not entry.text.strip_edges().is_empty():
+				return _mission.terminal.find_child("SendCommandButton", true, false) as Control
+			return entry
+	if _mission.dashboard.visible:
+		if tutorial_active and tutorial_index == 9:
+			return _mission.dashboard.find_child("TelemetryReceipt", true, false) as Control
+		if event == "interpret":
+			var choice := _mission.dashboard.find_child("TelemetryStatus_%s" % _interpretation, true, false) as Control
+			if choice != null:
+				return choice
+			return _mission.dashboard.find_child("TelemetryReceipt", true, false) as Control
+		if event == "telemetry":
+			return _mission.dashboard.find_child("TelemetryReceipt", true, false) as Control
+		return null
+	if tutorial_active and tutorial_index == 8:
+		var details_toggle := _mission.hud.find_child("SimulationDetailsToggle", true, false) as Control
+		var controls_visible := bool(_mission.hud.get("_simulation_details_visible"))
+		if not controls_visible:
+			return details_toggle
+		var simulation_dialog := _mission.hud.find_child("SimulationDetailsDialog", true, false) as Control
+		if simulation_dialog == null or not simulation_dialog.visible:
+			return details_toggle
+		if _tutorial_clock_evidence.size() >= 2 and int(_state.get("simulation", {}).get("pending_event_count", 0)) > 0:
+			return _mission.hud.find_child("NextEventButton", true, false) as Control
+		var status := str(_state.get("simulation", {}).get("status", "paused"))
+		return _mission.hud.find_child("ResumeButton" if status == "paused" else "PauseButton", true, false) as Control
+	return null
+
+
+func _on_reduced_motion_changed(enabled: bool) -> void:
+	if is_instance_valid(_guided_indicator):
+		_guided_indicator.set_target(_find_guided_control_target(), enabled)
+
+
+func current_guided_action() -> GuidedAction:
+	var values: Dictionary
+	if tutorial_active and tutorial_index >= 0 and tutorial_index < TUTORIAL_LESSONS.size():
+		var lesson: Dictionary = TUTORIAL_LESSONS[tutorial_index]
+		var lesson_id := str(lesson["id"])
+		var target_name := str(TUTORIAL_TARGETS.get(lesson_id, ""))
+		values = {
+			"id": "tutorial.%s" % lesson_id,
+			"objective_id": lesson_id,
+			"interface_id": _interface_id_for_target(target_name),
+			"target_path": target_name,
+			"prompt": tutorial_instruction(),
+			"action": tutorial_instruction(),
+			"completion_evidence": [lesson_id],
+			"help": "%s\n\n%s" % [tutorial_instruction(), mission_contextual_help()],
+		}
+	else:
+		var event := guide.current_event()
+		var summary := guide.summary()
+		var objective := guide.current()
+		var actions: Dictionary = objective.get("actions", {})
+		var action := str(actions.get(event, objective.get("action", "")))
+		var station := str(summary.get("current_station", ""))
+		var prompt := action if station.is_empty() else "%s · %s" % [station, action]
+		if prompt.is_empty():
+			prompt = "Review the mission status in Mission Control."
+		var target_name := str(OBJECTIVE_TARGETS.get(event, ""))
+		values = {
+			"id": "mission.%s.%s" % [guide.mission_id, event if not event.is_empty() else "complete"],
+			"objective_id": str(summary.get("current_objective_id", "mission-complete")),
+			"interface_id": _interface_id_for_target(target_name),
+			"target_path": target_name,
+			"prompt": prompt,
+			"action": action,
+			"completion_evidence": [event] if not event.is_empty() else [],
+			"help": mission_contextual_help(),
+		}
+	var control_target := _find_guided_control_target()
+	values["control_target_path"] = str(_mission.get_path_to(control_target)) if control_target != null else ""
+	_guided_action.configure(values)
+	return _guided_action
+
+
+func _interface_id_for_target(target_name: String) -> String:
+	match target_name:
+		"MissionDesk":
+			return "mission-control"
+		"ComputerStation":
+			return "communications-terminal"
+		"TelemetryStation":
+			return "telemetry-dashboard"
+		"CommunicationsDoor":
+			return "facility-door"
+		"NavigationDesk":
+			return "navigation-workstation"
+		_:
+			return "facility"
+
+
+func _event_station_authorized(event: String) -> bool:
+	var target_name := str(OBJECTIVE_TARGETS.get(event, ""))
+	if target_name.is_empty():
+		return true
+	var target := _mission.get_node_or_null(target_name) as Node2D
+	return target != null and _mission.player.is_station_in_range(target)
+
+
+func _record_mission_event(event: String) -> bool:
+	if not _event_station_authorized(event):
+		var target_name := str(OBJECTIVE_TARGETS.get(event, ""))
+		if not target_name.is_empty():
+			var target := _mission.get_node_or_null(target_name) as Node2D
+			if target != null and target.has_method("prompt"):
+				_mission.hud.show_message("This action is available at %s. Follow the route and use the station there." % target.call("prompt"))
+		return false
+	return guide.record(event)
 
 
 func _build_tutorial_panel() -> void:
@@ -427,7 +592,7 @@ func _build_tutorial_panel() -> void:
 	_tutorial_panel.anchor_bottom = 0.42
 	_tutorial_panel.visible = false
 	_tutorial_panel.z_index = 20
-	_tutorial_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	_tutorial_panel.mouse_filter = Control.MOUSE_FILTER_PASS
 	_mission.get_node("UI").add_child(_tutorial_panel)
 	var margin := MarginContainer.new()
 	for side in ["left", "right", "top", "bottom"]:
@@ -655,7 +820,8 @@ func _advance_tutorial() -> void:
 func _update_tutorial_view() -> void:
 	if not is_instance_valid(_tutorial_panel):
 		return
-	var has_open_interface: bool = _mission.game_menu.is_menu_open() or _mission.terminal.visible or _mission.dashboard.visible or workstation.visible or _mission.notebook.visible
+	_update_com()
+	var has_open_interface: bool = _mission.game_menu.is_menu_open() or _mission.terminal.visible or _mission.dashboard.visible or workstation.visible or _mission.notebook.visible or _mission.hud.is_simulation_details_open()
 	if has_open_interface:
 		_tutorial_panel.hide()
 	else:
@@ -731,21 +897,21 @@ func tutorial_instruction() -> String:
 	var inputs := _mission.get_node("/root/InputManager") as PatchBeyondInputManager
 	match lesson_id:
 		"movement":
-			return "Use %s / %s / %s / %s to walk. Patchesse must actually move." % [inputs.get_binding_text("move_up"), inputs.get_binding_text("move_left"), inputs.get_binding_text("move_down"), inputs.get_binding_text("move_right")]
+			return "Move with %s / %s / %s / %s." % [inputs.get_binding_text("move_up"), inputs.get_binding_text("move_left"), inputs.get_binding_text("move_down"), inputs.get_binding_text("move_right")]
 		"mission_start":
 			return "At MCC-01 · Mission Control, press %s and select Start Mission (or Resume Mission for an active session). The mission begins only after that explicit action." % inputs.get_binding_text("interact")
 		"sprint":
-			return "Hold %s while moving to run." % inputs.get_binding_text("sprint")
+			return "Hold %s while moving." % inputs.get_binding_text("sprint")
 		"crouch":
-			return "Hold %s to crouch. The character must enter the crouch state." % inputs.get_binding_text("crouch")
+			return "Hold %s to crouch; release to stand." % inputs.get_binding_text("crouch")
 		"jump":
 			return "Press %s to jump. The jump animation must begin." % inputs.get_binding_text("jump")
 		"door":
-			return "Approach the highlighted COM access door and press %s. Then walk through the open doorway." % inputs.get_binding_text("interact")
+			return "Use %s at the highlighted COM door, then walk through." % inputs.get_binding_text("interact")
 		"computer":
-			return "Approach COM-01 and press %s. Close the workstation to finish the lesson." % inputs.get_binding_text("interact")
+			return "Use %s at COM-01, then close the terminal." % inputs.get_binding_text("interact")
 		"command":
-			return "At COM-01, enter request_telemetry and select Send or press Enter. Inserting it does not send the command."
+			return "At COM-01, send request_telemetry from the command terminal."
 		"clock":
 			match _tutorial_clock_evidence.size():
 				0:
@@ -833,6 +999,7 @@ func tutorial_command_accepted(command: Dictionary) -> void:
 	if id.is_empty() or command.get("status") != "in_transit" or not command.has("scheduled_arrival_time_s"):
 		return
 	_tutorial_command_id = id
+	guide.accept_command(command, _event_station_authorized("command"))
 	_tutorial_complete_lesson()
 
 

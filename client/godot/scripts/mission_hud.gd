@@ -14,6 +14,7 @@ signal help_requested
 signal mission_help_requested
 signal notebook_requested
 signal restart_requested
+signal simulation_details_visibility_changed(is_open: bool)
 
 var _input_manager: PatchBeyondInputManager
 var _api_label: Label
@@ -30,6 +31,7 @@ var _status_label: Label
 var _scale_label: Label
 var _pending_label: Label
 var _next_event_label: Label
+var _simulation_details_clock: Label
 var _hint_label: Label
 var _message_label: Label
 var _command_label: Label
@@ -54,6 +56,9 @@ var _show_all_controls := false
 var _sidebar_open_by_user := true
 var _simulation_details_visible := false
 var _simulation_details: Control
+var _simulation_details_dialog: Control
+var _simulation_details_close: Button
+var _simulation_details_toggle: Button
 var _hint_key_label: Label
 var _hint_action_label: Label
 var _hint_target_position := Vector2(-1.0, -1.0)
@@ -113,6 +118,12 @@ func update_state(state: Dictionary) -> void:
 	]
 	_status_label.text = "%s: %s" % [
 		tr("UI_STATUS"), tr("UI_PAUSED") if _is_paused else tr("UI_RUNNING")
+	]
+	_simulation_details_clock.text = "%s: %.3f s · %s: %s" % [
+		tr("UI_TIME"),
+		float(simulation.get("current_time_s", 0.0)),
+		tr("UI_STATUS"),
+		tr("UI_PAUSED") if _is_paused else tr("UI_RUNNING"),
 	]
 	_scale_label.text = "%s: ×%s" % [
 		tr("UI_SCALE"), str(simulation.get("time_scale", 1.0))
@@ -343,20 +354,22 @@ func _build_simulation_sidebar() -> void:
 	_status_label = _add_status_line(clock_summary, "SimulationStatus", "%s: —" % tr("UI_STATUS"))
 	var details_toggle := _add_button(column, "SimulationDetailsToggle", "Simulation data and controls  +", _toggle_simulation_details)
 	details_toggle.custom_minimum_size.y = 32
+	_simulation_details_toggle = details_toggle
+	_build_simulation_details_container()
 	var scroll := ScrollContainer.new()
-	scroll.name = "SimulationSidebarScroll"
+	scroll.name = "SimulationDetailsScroll"
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	column.add_child(scroll)
-	scroll.visible = _simulation_details_visible
+	scroll.custom_minimum_size.y = 480.0
+	_simulation_details_dialog.get_node("SimulationDetailsPanel/Margin/Column").add_child(scroll)
 	var body := VBoxContainer.new()
 	body.add_theme_constant_override("separation", 8)
 	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(body)
 	_simulation_details = body
-	_simulation_details.visible = _simulation_details_visible
 	var mission_heading := _section_heading(body, "DESIGN_MISSION_SECTION")
 	mission_heading.name = "MissionSectionTitle"
+	_simulation_details_clock = _add_status_line(body, "SimulationDetailsClock", "%s: — · %s: —" % [tr("UI_TIME"), tr("UI_STATUS")])
 	_mission_label = _add_status_line(body, "MissionStatus", "%s: —" % tr("UI_MISSION_STATUS"))
 	var metrics := GridContainer.new()
 	metrics.name = "MissionMetrics"
@@ -419,6 +432,53 @@ func _build_simulation_sidebar() -> void:
 	_message_label.add_theme_color_override(
 		"font_color", get_theme_color("warning", "MissionSemantic")
 	)
+
+
+func _build_simulation_details_container() -> void:
+	_simulation_details_dialog = Control.new()
+	_simulation_details_dialog.name = "SimulationDetailsDialog"
+	_simulation_details_dialog.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_simulation_details_dialog.mouse_filter = Control.MOUSE_FILTER_STOP
+	_simulation_details_dialog.z_index = 50
+	_simulation_details_dialog.visible = false
+	add_child(_simulation_details_dialog)
+	var shade := ColorRect.new()
+	shade.name = "SimulationDetailsShade"
+	shade.color = Color(0.015, 0.025, 0.04, 0.78)
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	shade.mouse_filter = Control.MOUSE_FILTER_STOP
+	_simulation_details_dialog.add_child(shade)
+	var panel := PanelContainer.new()
+	panel.name = "SimulationDetailsPanel"
+	panel.anchor_left = 0.5
+	panel.anchor_right = 0.5
+	panel.anchor_top = 0.5
+	panel.anchor_bottom = 0.5
+	panel.offset_left = -380.0
+	panel.offset_right = 380.0
+	panel.offset_top = -310.0
+	panel.offset_bottom = 310.0
+	panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	_simulation_details_dialog.add_child(panel)
+	var margin := MarginContainer.new()
+	margin.name = "Margin"
+	for side in ["left", "right", "top", "bottom"]:
+		margin.add_theme_constant_override("margin_" + side, 16)
+	panel.add_child(margin)
+	var column := VBoxContainer.new()
+	column.name = "Column"
+	column.add_theme_constant_override("separation", 10)
+	margin.add_child(column)
+	var header := HBoxContainer.new()
+	column.add_child(header)
+	var title := Label.new()
+	title.text = "SIMULATION DATA AND CONTROLS"
+	title.add_theme_font_size_override("font_size", 20)
+	title.add_theme_color_override("font_color", Color("62dceb"))
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(title)
+	_simulation_details_close = _add_button(header, "CloseSimulationDetailsButton", "Close", close_simulation_details)
+	_simulation_details_close.custom_minimum_size = Vector2(100.0, 38.0)
 
 
 func _build_interaction_prompt() -> void:
@@ -597,12 +657,32 @@ func _toggle_sidebar() -> void:
 
 
 func _toggle_simulation_details() -> void:
-	_simulation_details_visible = not _simulation_details_visible
-	_simulation_details.visible = _simulation_details_visible
-	_simulation_details.get_parent().visible = _simulation_details_visible
-	var toggle := find_child("SimulationDetailsToggle", true, false) as Button
-	if toggle != null:
-		toggle.text = "Simulation data and controls  −" if _simulation_details_visible else "Simulation data and controls  +"
+	if _simulation_details_visible:
+		close_simulation_details()
+		return
+	_simulation_details_visible = true
+	_simulation_details_dialog.show()
+	_simulation_details_toggle.text = "Simulation data and controls  −"
+	_simulation_details_visibility_changed()
+	_simulation_details_close.grab_focus()
+
+
+func close_simulation_details() -> void:
+	if not _simulation_details_visible:
+		return
+	_simulation_details_visible = false
+	_simulation_details_dialog.hide()
+	_simulation_details_toggle.text = "Simulation data and controls  +"
+	simulation_details_visibility_changed.emit(false)
+	_simulation_details_toggle.grab_focus()
+
+
+func is_simulation_details_open() -> bool:
+	return _simulation_details_visible
+
+
+func _simulation_details_visibility_changed() -> void:
+	simulation_details_visibility_changed.emit(_simulation_details_visible)
 
 
 func set_mission_progress(summary: Dictionary, instructions: String) -> void:
