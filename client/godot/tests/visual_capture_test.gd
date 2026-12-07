@@ -35,6 +35,25 @@ func _run() -> void:
 	root.add_child(mission)
 	for _frame in range(4):
 		await process_frame
+	var game_menu := mission.get_node("UI/GameMenu") as MissionGameMenu
+	var launch_actions: Dictionary = game_menu.get("_action_buttons")
+	for action in ["tutorial", "start_training_mission", "controls", "settings", "quit"]:
+		if not game_menu.is_menu_open() or not launch_actions.has(action):
+			push_error("Launch menu is missing the %s action" % action)
+			_failed = true
+	if launch_actions.has("resume"):
+		push_error("A fresh launch should not show Back to Game")
+		_failed = true
+	await _capture("launch-menu")
+	(launch_actions.get("tutorial") as Button).pressed.emit()
+	await process_frame
+	if not mission.training.tutorial_active or mission.training.tutorial_index != 0:
+		push_error("Start Tutorial did not begin with the first action lesson")
+		_failed = true
+	mission.training._tutorial_exit.pressed.emit()
+	await process_frame
+	mission.training.open_tutorial()
+	await process_frame
 	var training_panel := mission.training._tutorial_panel as Control
 	if mission.training._tutorial_mode != "welcome" or not training_panel.visible:
 		push_error("First-launch tutorial welcome panel did not appear for the visual capture")
@@ -82,7 +101,6 @@ func _run() -> void:
 	DisplayServer.window_set_size(WINDOWED_SIZES[0])
 	for _frame in range(3):
 		await process_frame
-	var game_menu := mission.get_node("UI/GameMenu") as MissionGameMenu
 	hud.set_mission_progress({
 		"mission_title": "Centro de comunicaciones y operaciones científicas",
 		"current_objective": "Recibir e interpretar telemetría",
@@ -285,6 +303,25 @@ func _check_layout(hud: Control, expected_size: Vector2i) -> void:
 			push_error("%s is outside the viewport at %s: %s" % [node_name, expected_size, rect])
 			_failed = true
 	var sidebar := hud.find_child("SimulationSidebar", true, false) as Control
+	var footer := hud.find_child("ControlHintsBar", true, false) as Control
+	if sidebar != null and footer != null and sidebar.get_global_rect().intersects(footer.get_global_rect()):
+		push_error("Simulation sidebar overlaps the persistent controls bar at %s: sidebar=%s footer=%s" % [
+			expected_size,
+			sidebar.get_global_rect(),
+			footer.get_global_rect(),
+		])
+		_failed = true
+	if sidebar != null:
+		for node_name in ["ConnectButton", "ClockSummary", "SimulationDetailsToggle"]:
+			var control := sidebar.find_child(node_name, true, false) as Control
+			if control != null and control.get_global_rect().end.y > sidebar.get_global_rect().end.y + 2.0:
+				push_error("%s is clipped below the simulation sidebar at %s: control=%s sidebar=%s" % [
+					node_name,
+					expected_size,
+					control.get_global_rect(),
+					sidebar.get_global_rect(),
+				])
+				_failed = true
 	var scroll := hud.find_child("SimulationSidebarScroll", true, false) as Control
 	if sidebar != null and scroll != null:
 		for node_name in ["MissionMetrics", "SimulationActions", "PanelNavigation"]:

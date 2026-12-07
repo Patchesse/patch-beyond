@@ -92,7 +92,7 @@ func _check_input_map() -> void:
 	_expect_physical_key("open_mission", KEY_F2)
 	_expect_physical_key("open_telemetry", KEY_F3)
 	_expect_physical_key("open_terminal", KEY_F4)
-	_expect_physical_key("open_notebook", KEY_J)
+	_expect_physical_key("open_notebook", KEY_F5)
 	_expect_physical_key("toggle_simulation_pause", KEY_P)
 
 

@@ -26,11 +26,20 @@ func _run() -> void:
 	var guide = training.guide
 	var door = mission.get_node("CommunicationsDoor")
 	var tutorial_progress: Dictionary = training.tutorial_progress()
-	_expect(training._tutorial_mode == "welcome" and training._tutorial_panel.visible, "First launch did not offer the tutorial")
-	_expect(tutorial_progress.get("total") == 9 and guide.required_total() == 8, "Tutorial and mission denominators are not separate")
-	_expect(not mission.player.get("_controls_enabled"), "The welcome screen did not keep gameplay behind the prompt")
-	training._tutorial_exit.pressed.emit()
+	var game_menu: MissionGameMenu = mission.get_node("UI/GameMenu")
+	_expect(game_menu.is_menu_open(), "The main menu did not appear on launch")
+	_expect(tutorial_progress.get("total") == 12 and guide.required_total() == 8, "Tutorial and mission denominators are not separate")
+	_expect(not mission.player.get("_controls_enabled"), "The launch menu did not keep gameplay behind the prompt")
+	var launch_actions: Dictionary = game_menu.get("_action_buttons")
+	for action in ["tutorial", "start_training_mission", "controls", "settings", "quit"]:
+		_expect(launch_actions.has(action), "The launch menu is missing %s" % action)
+	_expect(not launch_actions.has("resume"), "A fresh launch should not offer a spurious Back to Game action")
+	(launch_actions.get("start_training_mission") as Button).pressed.emit()
 	await process_frame
+	_expect(training.workstation.visible, "Start Training Mission did not open the MCC briefing")
+	_expect(guide.mission_status == "not_started", "Opening the training mission silently started it")
+	_expect(training.workstation._actions.get_child_count() == 1 and (training.workstation._actions.get_child(0) as Button).text == "Start Mission", "MCC did not require an explicit Start Mission action")
+	mission._close_station_panel()
 	_expect(mission.player.get("_controls_enabled"), "Skip Tutorial did not restore movement")
 	_expect(door.state == DOOR.State.LOCKED, "The COM door should start restricted")
 	await _capture("training-mcc-available")
@@ -85,6 +94,7 @@ func _run() -> void:
 	var catalog_deadline := Time.get_ticks_msec() + 6000
 	while mission.terminal._command_catalog.is_empty() and Time.get_ticks_msec() < catalog_deadline:
 		await process_frame
+	_expect(mission._mission_definition_valid, "The live Python command catalog invalidated Mission 00: %s" % "; ".join(mission._mission_validation_errors))
 	var entry := mission.terminal.get_node("Panel/Margin/Column/Entry") as LineEdit
 	_expect(mission.terminal.find_child("InsertSelectedCommand", true, false) == null, "The searchable command reference still offers command autofill")
 	_expect(mission.terminal.find_child("InsertObjectiveCommand", true, false) == null, "The mission guidance still offers command autofill")
@@ -112,11 +122,21 @@ func _run() -> void:
 	await _capture("training-command")
 	mission.terminal.next_event_requested.emit()
 	await _wait_event("processing")
+	_expect(guide.current_event() == "processing" and guide.required_completed() == 4, "The pending processing event completed objectives before Python advanced it")
 	mission.terminal.next_event_requested.emit()
 	await _wait_event("response")
+	var response_instruction: String = training.mission_description()
+	_expect(response_instruction.contains("COM-01") and response_instruction.contains("Next Event") and response_instruction.contains("paused") and not response_instruction.to_lower().contains("wait for the return"), "Step 6 did not explain that the paused Python clock needs Next Event at COM-01")
+	await _capture("training-response-guidance")
+	var need_help := mission.hud.find_child("NeedHelpButton", true, false) as Button
+	_expect(need_help != null, "Mission guide did not provide contextual Need Help")
+	if need_help != null:
+		need_help.pressed.emit()
+		_expect(mission.game_menu.current_view == "mission_help" and mission.game_menu._mission_help_text.contains("Python virtual clock is paused"), "Need Help did not explain why the step 6 response is still pending")
+		mission.game_menu.close_menu()
 	mission.terminal.next_event_requested.emit()
 	await _wait_event("telemetry")
-	_expect(guide.required_completed() == 5, "Communication processing completed the wrong objective count")
+	_expect(guide.required_completed() == 5, "The response event alone completed step 6 before TLM inspection")
 	var command_record: Dictionary = guide.command_record
 	_expect(is_equal_approx(float(command_record.get("response_time_s", -1.0)) - float(command_record.get("submission_time_s", 0.0)), 2.25), "The real Python response differs from the 2.25 s model")
 	mission._close_station_panel()
@@ -127,6 +147,7 @@ func _run() -> void:
 		await physics_frame
 	await _travel(Vector2(906, 125))
 	await _interact_at(Vector2(867, 126), "TelemetryStation")
+	_expect(training.mission_description().contains("TLM-01") and training.mission_description().contains("Python provenance"), "Step 6 did not explain the TLM-01 inspection action")
 	await _wait_event("interpret")
 	_expect(guide.required_completed() == 6, "Receiving telemetry should complete the sixth objective")
 	await _capture("training-telemetry")

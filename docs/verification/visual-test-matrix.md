@@ -2,7 +2,7 @@
 
 ## Capturas y layout
 
-La iteración Mission 00 inicia en el briefing MCC-01; la captura [MCC disponible](screenshots/training-mcc-available.png) muestra la opción de inicio explícito. También conserva capturas de
+El juego abre con el menú de lanzamiento; la captura muestra **Start Training Mission**, que lleva a MCC-01 sin iniciar automáticamente la misión. El [briefing MCC](screenshots/training-mcc-available.png) muestra la acción explícita **Start Mission**. También conserva capturas de
 [puerta cerrada](screenshots/training-door-closed.png), [puerta abierta](screenshots/training-door-open.png),
 [COM](screenshots/training-com.png), [TLM](screenshots/training-telemetry.png),
 [NAV con un enlace activo](screenshots/training-nav-connected.png),
@@ -16,7 +16,9 @@ del sidebar con contenido extendido. El [cuaderno a 1280×720](screenshots/noteb
 Ejecutor: `client/godot/tests/visual_capture_test.gd`, Godot
 4.7.2.stable. El script inicia la escena gráfica, guarda PNG y falla si el
 header, sidebar o barra inferior salen del viewport, o si una rejilla del
-sidebar rebasa horizontalmente el área de scroll. También valida el panel del
+sidebar rebasa horizontalmente el área de scroll. Desde el 6 de diciembre
+también falla si el sidebar se superpone a la barra inferior o si conexión y
+reloj quedan fuera del panel. También valida el panel del
 cuaderno en cinco tamaños, la keycap cuadrada de interacción, etiquetas de
 estación, destino MCC, cajas de texto de la visualización y valores alternativos
 de distancia/tiempo. Se revisaron visualmente las capturas de las estaciones y
@@ -45,6 +47,7 @@ El cuaderno se capturó en las cinco resoluciones de ventana: [1280×720](screen
 
 Capturas complementarias a 1280 × 720:
 
+- [Menú inicial de lanzamiento](screenshots/launch-menu.png)
 - [Prompt real de la estación](screenshots/interaction-prompt.png)
 - [HUD conectado a la API local](screenshots/main-api-connected.png)
 - [Menú](screenshots/game-menu.png), [controles](screenshots/controls-settings.png)
@@ -54,6 +57,7 @@ Capturas complementarias a 1280 × 720:
 - [Confirmación de reinicio](screenshots/reset-confirmation.png)
 - [Briefing MCC disponible](screenshots/training-mcc-available.png) y [cuaderno](screenshots/notebook-1280x720.png)
 - [COM conectado y comando en tránsito](screenshots/training-command.png),
+  [guía de respuesta en COM-01](screenshots/training-response-guidance.png),
   [telemetría recibida](screenshots/training-telemetry.png) y [misión completa](screenshots/training-complete.png)
 
 La captura de HUD conectado se produce solo si el ejecutor encuentra una API
@@ -69,8 +73,8 @@ prueba funcional.
 - El prompt contextual aparece en una franja independiente de la barra de
   controles. La etiqueta redundante de la consola central se ocultó para que
   Patchesse no la cubra al acercarse.
-- El sidebar usa scroll vertical en 720p; las rejillas internas se mantienen
-  dentro de su viewport y no requieren reducir el texto.
+- El sidebar queda separado de la barra de controles en 720p; las métricas y
+  acciones de simulación secundarias usan scroll vertical dentro de su panel.
 - La confirmación de reinicio usa un modal `Control` de la misma paleta; Cancelar
   recibe el foco inicial y Escape cierra primero el diálogo.
 - No se vieron paneles fuera del viewport ni desbordes horizontales en las

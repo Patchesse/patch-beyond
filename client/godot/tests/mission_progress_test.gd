@@ -84,10 +84,10 @@ func _run() -> void:
 	tutorial._tutorial_complete_lesson()
 	_expect(tutorial.tutorial_progress().get("completed") == 1, "Tutorial lesson progress did not advance independently")
 	_expect(guide.required_completed() == 1, "Tutorial completion altered the mission objective counter")
-	_expect(tutorial.tutorial_progress().get("total") == 9, "Tutorial must have nine lessons, separately from mission objectives")
+	_expect(tutorial.tutorial_progress().get("total") == 12, "Tutorial must have twelve lessons, separately from mission objectives")
 	_expect(guide.required_total() == 1, "Tutorial progress changed the current mission denominator")
 	tutorial.tutorial_active = true
-	tutorial.tutorial_index = 7
+	tutorial.tutorial_index = 8
 	tutorial._tutorial_lesson_complete = false
 	tutorial._tutorial_mode = "lesson"
 	tutorial._tutorial_command_id = "tutorial-command"

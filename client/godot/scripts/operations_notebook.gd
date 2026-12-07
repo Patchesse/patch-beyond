@@ -140,6 +140,7 @@ func _build_interface() -> void:
 	buttons.add_theme_constant_override("separation", 6)
 	editor.add_child(buttons)
 	var save := Button.new()
+	save.name = "SaveNotebookButton"
 	save.text = "Save note"
 	save.pressed.connect(_save_editor_note)
 	buttons.add_child(save)
@@ -212,11 +213,14 @@ func _load_entries() -> void:
 	_save_entries()
 
 
-func _save_entries() -> void:
+func _save_entries() -> bool:
 	_config.set_value("notebook", "entries", _entries.duplicate(true))
 	var error := _config.save(_config_path)
-	if error != OK and is_instance_valid(_status):
-		_status.text = "Could not save the notebook file (error %d)." % error
+	if error != OK:
+		if is_instance_valid(_status):
+			_status.text = "Could not save notebook changes (error %d). The previous saved state was kept." % error
+		return false
+	return true
 
 
 func save_note(category: String, title: String, body: String) -> bool:
@@ -235,10 +239,13 @@ func save_note(category: String, title: String, body: String) -> bool:
 			_status.text = "Duplicate skipped; this note is already saved."
 			_open_selected()
 			return false
+		var previous: Dictionary = _entries[index].duplicate(true)
 		_entries[index]["body"] = clean_body
 		_entries[index]["saved_at"] = Time.get_datetime_string_from_system()
+		if not _save_entries():
+			_entries[index] = previous
+			return false
 		_status.text = "Updated the saved note."
-		_save_entries()
 		_rebuild_list()
 		_open_selected()
 		return true
@@ -251,8 +258,12 @@ func save_note(category: String, title: String, body: String) -> bool:
 	}
 	_entries.append(entry)
 	_selected_id = str(entry["id"])
-	_status.text = "Saved to Operations Notebook."
-	_save_entries()
+	if not _save_entries():
+		_entries.pop_back()
+		_selected_id = ""
+		_rebuild_list()
+		return false
+	_status.text = "Saved to Operations Notebook. This entry is stored on this computer."
 	_rebuild_list()
 	_open_selected()
 	return true
@@ -330,6 +341,8 @@ func _find_entry(id: String) -> Dictionary:
 func _remove_selected() -> void:
 	if _selected_id.is_empty():
 		return
+	var previous_entries: Array[Dictionary] = _entries.duplicate(true)
+	var previous_id := _selected_id
 	for index in range(_entries.size() - 1, -1, -1):
 		if str(_entries[index].get("id", "")) == _selected_id:
 			_entries.remove_at(index)
@@ -337,8 +350,13 @@ func _remove_selected() -> void:
 	_selected_id = ""
 	_title_editor.clear()
 	_body_editor.clear()
-	_status.text = "Removed the saved note."
-	_save_entries()
+	if not _save_entries():
+		_entries = previous_entries
+		_selected_id = previous_id
+		_rebuild_list()
+		_open_selected()
+		return
+	_status.text = "Removed the saved note from this computer."
 	_rebuild_list()
 
 
@@ -347,7 +365,7 @@ func _save_mission_guidance() -> void:
 		return
 	var guide = _mission.training.guide
 	var title := "Mission guidance · %s" % str(guide.summary().get("current_objective", "Mission overview"))
-	save_note("Mission Instructions", title, "%s\n\n%s" % [guide.description(), guide.details()])
+	save_note("Mission Instructions", title, "%s\n\n%s" % [_mission.training.mission_description(), guide.details()])
 
 
 func _save_tutorial_step() -> void:
@@ -390,4 +408,5 @@ func _note_key(category: String, title: String) -> String:
 
 
 func _make_id(category: String, title: String) -> String:
-	return "%s-%d" % [_note_key(category, title).replace("\u001f", "-").replace(" ", "-"), Time.get_ticks_usec()]
+	var key := _note_key(category, title).replace("\u001f", "-").replace(" ", "-")
+	return "%s-%08x" % [key, hash(_note_key(category, title))]

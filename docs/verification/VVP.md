@@ -84,11 +84,14 @@ final verification pass).
 | Main scene startup | `Godot_v4.7.2-stable_win64_console.exe --headless --path client/godot --quit-after 120` with the local API | PASS: exit 0; main scene ran for 120 frames against Python with no runtime errors. Physical rendering is not covered by this check. |
 | Movement smoke | `--script res://tests/movement_smoke_test.gd` with a new API process | PASS: WASD/arrows, actual position deltas, diagonal normalization, speed modes, visual jump return, walls, station interaction, UI recovery, and movement while Python is paused. |
 | Mission progress | `--script res://tests/mission_progress_test.gd` | PASS: fixed 8/8 total, unique evidence, ordering, rejected commands, stale sessions, optional objective, reset, mission change, and tutorial separation. |
-| Operations Notebook | `--script res://tests/operations_notebook_test.gd` | PASS: categories, search, duplicate suppression, opening/removal, and ConfigFile persistence. |
+| Mission definition validation | `--script res://tests/mission_definition_validation_test.gd` | PASS: rejects missing actions, incorrect destinations, unsupported operation IDs, and commands absent from Python's registry; validates live station controls and walkable routes. |
+| Facility navigation | `--script res://tests/navigation_guidance_test.gd` | PASS: AStar follows walkable geometry, stops at a closed door, updates after opening, and hides while a workstation is open. |
+| Operations Notebook | `--script res://tests/operations_notebook_test.gd` | PASS: categories, search, duplicate suppression, opening/removal, save confirmation, and ConfigFile persistence. |
+| Notebook process restart | `--script res://tests/notebook_process_persistence_test.gd` | PASS: one Godot process writes an entry and a second process reloads it from the isolated ConfigFile. |
 | Functional UI/API | `--script res://tests/phase_b_functional_test.gd` with a fresh API process | PASS: tutorial actions, menu/settings/rebinding, focus/Escape, F1–F4, station prompts, pause/time scales, command search/manual typing, 2.25 s telemetry and reset; tutorial review preserves an active 1/8 mission session and time. |
 | Guided Mission 00 | `--script res://tests/guided_mission_test.gd -- --capture-training` in Godot GUI with a fresh API process | PASS: MCC Start/Resume, Python-confirmed telemetry and 2.25 s round trip, 8/8 objectives, door traversal/collisions, optional NAV, results/review/reset; generated the training captures. |
-| Rendered visual capture | `--script res://tests/visual_capture_test.gd` in Godot GUI | PASS: tutorial, main and notebook at five window sizes; fullscreen; station identity/destination overlap, square keycap, spacecraft text separation, alternate timing/distance, menus and reset. Selected station captures were inspected. |
-| Python Phase A/B regression | `.\.venv\Scripts\python.exe -m pytest -q` with permission for loopback | PASS: 90 tests in 7.54 s. |
+| Rendered visual capture | `--script res://tests/visual_capture_test.gd` in Godot GUI | PASS on 6 Dec 2026: launch menu, tutorial, main and notebook at five window sizes; fullscreen; sidebar and controls bar do not overlap; station labels, square keycap, spacecraft text separation, alternate timing/distance, menus and reset. Updated screenshots are in `docs/verification/screenshots/`. |
+| Python Phase A/B regression | `.\.venv\Scripts\python.exe -m pytest -q` with permission for loopback | PASS: 90 tests in 7.43 s. |
 | Python quality gates | `pip check`; Ruff format/check; `mypy src`; `python -m patch_beyond` | PASS: dependencies clean, 44 files formatted, lint clean, 31 source files typed, CLI response at 2.25 s. |
 | Graphical startup observation | Godot GUI at default resolution with a fresh API service | Observed room, player, stations, HUD, and compact controls guide. Connect displayed live paused time, scale, pending count, and mission status; menu and mission view displayed the same backend state. Continuous physical input, alternative displays, and accessibility remain pending. |
 
@@ -97,3 +100,84 @@ restrictions. Repeating pytest with loopback access and Godot import with
 local write permission completed all checks successfully. These runs do not
 replace the physical keyboard, mouse, localization, color-contrast and
 accessibility checks in `docs/verification/manual-gameplay-checklist.md`.
+
+### Additional launch and tutorial verification — 6 December 2026
+
+The audit found that the scene did not open the main menu at startup. The
+existing menu already contained the requested choices, but the player first
+saw the gameplay HUD and a tutorial welcome panel could block movement behind
+the menu. The tutorial had nine lessons and omitted explicit mission start,
+Operations Notebook use, and safe restart. Those are integration gaps rather
+than defects in the Python simulation.
+
+The scene now opens the existing main menu on launch. **Start Tutorial** begins
+the first action lesson, while **Start Training Mission** takes the player to
+MCC-01 without starting the mission until the player selects **Start Mission**.
+Tutorial progression now has twelve lessons. Mission initiation only completes
+after MCC reports a real start/resume; Notebook requires actually opening and
+closing it; Restart requires opening the mission confirmation and cancelling
+it. The confirmation now emits an explicit cancellation signal. Review checks
+cover mission/session preservation for Notebook, Restart Training, and help.
+
+Latest checks after these changes:
+
+- `guided_mission_test.gd`: PASS with fresh local Python; Start Training menu
+  action opens MCC without starting the mission, then explicit MCC initiation
+  starts it once. Eight mandatory objectives, real telemetry response, door
+  passage, navigation and reset remained passing.
+- `phase_b_functional_test.gd`: PASS with a fresh Python process; Start Tutorial
+  begins the action-based sequence, the mission-start lesson begins through MCC,
+  the AStar route leads to MCC-01, Notebook opens and closes through F5, restart
+  lesson confirms and cancels, and Restart Training preserves the active mission
+  and Python session.
+- `movement_smoke_test.gd`: PASS with fresh Python; actual player movement,
+  cardinal/diagonal controls, walls, interaction, interface recovery and
+  movement with the scientific clock paused.
+- `visual_capture_test.gd`: PASS in Godot’s rendered window, including the new
+  [launch menu](screenshots/launch-menu.png), five window sizes, Notebook,
+  fullscreen and existing workstation captures.
+- `mission_progress_test.gd` and `navigation_guidance_test.gd`: PASS; the
+  tutorial denominator is now 12, still separate from the mission’s 8 required
+  objectives.
+
+The initial menu and responsive layout were visually captured. Physical
+keyboard-only use, localization, color contrast and assistive-technology checks
+remain manual; see `manual-gameplay-checklist.md`.
+
+The latest guided-mission rerun passed without screenshot capture. A rerun with
+`--capture-training` stopped when Godot could not overwrite the existing
+`training-door-closed.png`; the earlier training captures remain in place, and
+the separate rendered visual-capture test passed and refreshed the launch/menu
+screenshots. No gameplay assertion failed in the no-capture guided run.
+
+## Phase B guidance and operations repair — 6 December 2026
+
+### Root cause
+
+The movement controller and physical collision shapes were functioning. The
+mission became unclear at its response objective: the Python clock starts
+paused, the objective text said to wait, and the required **Next Event** action
+was inside collapsed simulation controls. The destination switches from COM-01
+to TLM-01 only after Python reports the return response. This made a working
+mission appear stalled and obscured the next required action.
+
+The Operations Notebook was reachable mainly through a keyboard shortcut and
+had no persistent clickable access. Its save feedback also needed to reflect
+the result of the ConfigFile write. Facility colliders were present, but the
+AStar walkability map was debug-only, so normal play had no route guidance.
+
+### Corrective changes
+
+| Area | Files | Change |
+|---|---|---|
+| Mission instructions | `client/godot/missions/deep_space_001.json`, `scripts/guided_mission.gd`, `scripts/training_director.gd` | Instructions and Need Help now use the current Python event, destination, interaction binding and expected outcome. Response guidance stays at COM-01 and directs the player to select Next Event; TLM-01 is shown after the response arrives. |
+| Wayfinding | `scripts/facility_layout.gd`, `scripts/training_director.gd` | AStar walkability initializes in normal builds, routes follow traversable geometry and stop at closed doors, and route markers hide while a workstation is open. Physical colliders remain intact. |
+| Controls and recovery | `scripts/mission_hud.gd`, `scripts/mission_control.gd`, `scripts/game_menu.gd`, `scripts/input_manager.gd` | Added persistent clickable access to Help, Mission, Telemetry, Terminal, Notebook, clock and Next Event. F5 opens the Notebook while preserving/restoring the prior panel and focus. Reset actions require confirmation. Sidebar fits above the controls bar at 720p. |
+| Notebook persistence | `scripts/operations_notebook.gd` | Stable note IDs, explicit persisted-save confirmation, rollback after write errors and a visible Save note button. |
+| Mission contract | `scripts/mission_definition_validator.gd`, `tests/mission_definition_validation_test.gd` | Validates instructions, outcomes, destination identities and routes, matching controls, and Python's supported command registry. Mission start is blocked when validation fails. |
+| Regression coverage | `tests/movement_smoke_test.gd`, `tests/navigation_guidance_test.gd`, `tests/notebook_process_persistence_test.gd`, `tests/phase_b_functional_test.gd`, `tests/guided_mission_test.gd`, `tests/visual_capture_test.gd` | Verifies real position changes, wall/door collisions, route behavior, persistence across processes, reset confirmation, live command catalog, UI recovery and sidebar/footer layout. Updated visual evidence is under `docs/verification/screenshots/`. |
+
+No Python scientific engine source was modified. Python integration tests exercise
+the existing local API, not the scientific validity of its model. Physical
+keyboard/mouse checks, complete localization, accessibility and artistic
+approval remain manual work.

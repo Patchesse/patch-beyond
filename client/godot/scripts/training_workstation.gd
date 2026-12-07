@@ -182,6 +182,7 @@ func present_station(
 		child.queue_free()
 	if not action.is_empty():
 		var button := Button.new()
+		button.name = "StationActionButton"
 		button.text = caption
 		button.custom_minimum_size.y = 40
 		button.pressed.connect(func() -> void: action_selected.emit(action))

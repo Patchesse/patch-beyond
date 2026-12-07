@@ -3,6 +3,7 @@ extends Node2D
 const TRAINING = preload("res://scripts/training_director.gd")
 const NOTEBOOK = preload("res://scripts/operations_notebook.gd")
 const DOOR = preload("res://scripts/facility_door.gd")
+const MISSION_VALIDATOR = preload("res://scripts/mission_definition_validator.gd")
 var training := TRAINING.new()
 var notebook: OperationsNotebook
 
@@ -27,6 +28,10 @@ var _help_opened_by_shortcut := false
 var _pending_command_type := ""
 var _active_session_id := ""
 var _mission_start_pending := false
+var _notebook_return_context: Dictionary = {}
+var _restart_tutorial_after_reset := false
+var _mission_definition_valid := false
+var _mission_validation_errors := PackedStringArray()
 
 
 func _ready() -> void:
@@ -37,6 +42,7 @@ func _ready() -> void:
 	notebook.close_requested.connect(_close_notebook)
 	add_child(training)
 	training.setup(self)
+	_validate_mission_definition()
 	player.interaction_requested.connect(_on_station_interaction)
 	player.nearby_station_changed.connect(_on_nearby_station_changed)
 	_input_manager.bindings_changed.connect(_refresh_nearby_interaction_hint)
@@ -45,11 +51,14 @@ func _ready() -> void:
 	hud.resume_requested.connect(_resume_simulation)
 	hud.step_requested.connect(_step_next_event)
 	hud.speed_requested.connect(_change_time_scale)
-	hud.telemetry_requested.connect(_open_dashboard)
-	hud.terminal_requested.connect(_open_terminal)
+	hud.telemetry_requested.connect(_request_telemetry_access)
+	hud.terminal_requested.connect(_request_terminal_access)
 	hud.mission_requested.connect(_open_mission_info)
 	hud.menu_requested.connect(func() -> void: game_menu.open_view("menu"))
 	hud.help_requested.connect(func() -> void: game_menu.open_view("help"))
+	hud.mission_help_requested.connect(_open_mission_help)
+	hud.notebook_requested.connect(_open_notebook)
+	hud.restart_requested.connect(_request_mission_restart)
 	terminal.command_submitted.connect(_submit_command)
 	terminal.close_requested.connect(_close_station_panel)
 	terminal.next_event_requested.connect(_step_next_event)
@@ -71,6 +80,7 @@ func _ready() -> void:
 	hud.set_session_available(_api_client.has_session() and _api_client.connection_status == "connected")
 	if _api_client.has_session():
 		_request_state("state")
+	game_menu.open_launch_menu()
 
 
 func _input(event: InputEvent) -> void:
@@ -105,17 +115,8 @@ func _process(delta: float) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if not event is InputEventKey or not event.pressed or event.echo:
 		return
-	if _input_manager.is_text_entry_focused():
-		return
-	if _input_manager.event_is_action_pressed(event, "open_notebook"):
-		if notebook.visible:
-			_close_notebook()
-		else:
-			_open_notebook()
-		get_viewport().set_input_as_handled()
-		return
-	if terminal.visible or dashboard.visible or training.workstation.visible or notebook.visible:
-		return
+	# Function-key navigation remains available from stations, menus, the tutorial,
+	# and the notebook. Character and simulation controls stay blocked while typing.
 	if _input_manager.event_is_action_pressed(event, "open_help"):
 		if game_menu.is_menu_open() and game_menu.current_view == "help":
 			game_menu.close_menu()
@@ -127,19 +128,35 @@ func _unhandled_input(event: InputEvent) -> void:
 			game_menu.open_view("help")
 		get_viewport().set_input_as_handled()
 		return
-	if game_menu.is_menu_open():
-		return
 	if _input_manager.event_is_action_pressed(event, "open_mission"):
 		_open_mission_info()
-	elif _input_manager.event_is_action_pressed(event, "open_telemetry"):
-		_open_dashboard()
-	elif _input_manager.event_is_action_pressed(event, "open_terminal"):
-		_open_terminal()
-	elif _input_manager.event_is_action_pressed(event, "toggle_simulation_pause"):
-		_toggle_simulation_pause()
-	else:
+		get_viewport().set_input_as_handled()
 		return
-	get_viewport().set_input_as_handled()
+	if _input_manager.event_is_action_pressed(event, "open_telemetry"):
+		_request_telemetry_access()
+		get_viewport().set_input_as_handled()
+		return
+	if _input_manager.event_is_action_pressed(event, "open_terminal"):
+		_request_terminal_access()
+		get_viewport().set_input_as_handled()
+		return
+	if _input_manager.event_is_action_pressed(event, "open_notebook"):
+		if notebook.visible:
+			_close_notebook()
+		else:
+			_open_notebook()
+		get_viewport().set_input_as_handled()
+		return
+	if _input_manager.is_text_entry_focused():
+		return
+	if _input_manager.event_is_action_pressed(event, "toggle_simulation_pause"):
+		_toggle_simulation_pause()
+		get_viewport().set_input_as_handled()
+		return
+	if terminal.visible or dashboard.visible or training.workstation.visible or notebook.visible:
+		return
+	if game_menu.is_menu_open():
+		return
 
 
 func _connect_to_api() -> void:
@@ -151,12 +168,16 @@ func _connect_to_api() -> void:
 
 
 func start_mission_from_mcc() -> void:
+	if not _mission_definition_valid:
+		hud.show_error("Mission start is blocked because its guidance definition failed validation: %s" % "; ".join(_mission_validation_errors))
+		return
 	if _mission_start_pending:
 		hud.show_message("Mission start is already waiting for the Python simulator.")
 		return
 	if training.guide.mission_status == "active":
 		_close_station_panel()
 		hud.show_message("Mission resumed. Current progress is preserved.")
+		training.tutorial_event("mission_resumed")
 		return
 	if training.guide.mission_status == "completed":
 		_close_station_panel()
@@ -191,6 +212,7 @@ func _maybe_start_pending_mission() -> void:
 	get_node("CommunicationsDoor").set_locked(false)
 	_close_station_panel()
 	hud.show_message("Mission started · 1/%d objectives" % training.guide.required_total())
+	training.tutorial_event("mission_started")
 
 
 func _pause_simulation() -> void:
@@ -315,6 +337,47 @@ func _open_terminal() -> void:
 		terminal.show_feedback(tr("UI_CONNECT_REQUIRED"))
 
 
+func _request_terminal_access() -> void:
+	var mission_active := training.guide.mission_status == "active"
+	var event := training.guide.current_event()
+	var needs_com_station := mission_active and event in ["com_open", "link_read", "command", "departure", "arrival", "processing", "response"]
+	var com_station := get_node("ComputerStation") as Node2D
+	var at_com := player.is_station_in_range(com_station)
+	if mission_active and event == "com_near" and not training.com_active:
+		hud.show_message("COM-01 is in range. Press %s to open the Communications station before using F4." % _input_manager.get_binding_text("interact"))
+		return
+	if needs_com_station and not training.com_active and not at_com:
+		hud.show_message("Go to COM-01 by following the route, then press %s. The command terminal is available at that station." % _input_manager.get_binding_text("interact"))
+		return
+	var preserve_com_access := training.com_active or at_com
+	_open_terminal()
+	if preserve_com_access and mission_active:
+		training.com_active = true
+		training._update_com()
+
+
+func _request_telemetry_access() -> void:
+	if training.guide.mission_status == "active":
+		var event := training.guide.current_event()
+		if event == "response":
+			hud.show_message("Stay at COM-01. Select Next Event until Python reports the response; then follow the route to TLM-01.")
+			return
+		if event in ["telemetry", "interpret"]:
+			var telemetry_station := get_node("TelemetryStation") as Node2D
+			if not player.is_station_in_range(telemetry_station):
+				hud.show_message("Go to TLM-01 and press %s. The delivered packet is inspected there." % _input_manager.get_binding_text("interact"))
+				return
+	_open_dashboard()
+
+
+func _open_mission_help() -> void:
+	game_menu.open_mission_help(training.mission_contextual_help())
+
+
+func _request_mission_restart() -> void:
+	game_menu.request_reset_confirmation()
+
+
 func _open_dashboard() -> void:
 	training.clear_panels()
 	game_menu.close_menu()
@@ -335,6 +398,18 @@ func _open_mission_info() -> void:
 
 
 func _open_notebook() -> void:
+	if notebook.visible:
+		return
+	_notebook_return_context = {
+		"menu_open": game_menu.is_menu_open(),
+		"menu_view": game_menu.current_view,
+		"terminal": terminal.visible,
+		"dashboard": dashboard.visible,
+		"workstation": training.workstation.visible,
+		"desk": training._current_desk,
+		"com_active": training.com_active,
+		"tutorial": training.tutorial_active,
+	}
 	training.clear_panels()
 	terminal.hide()
 	dashboard.hide()
@@ -342,17 +417,37 @@ func _open_notebook() -> void:
 	notebook.show()
 	player.set_controls_enabled(false)
 	hud.set_interaction_hint()
+	training.tutorial_event("notebook_opened")
 
 
 func _close_notebook() -> void:
 	if not notebook.visible:
 		return
 	notebook.hide()
+	training.tutorial_event("notebook_closed")
+	var context := _notebook_return_context.duplicate(true)
+	_notebook_return_context.clear()
+	if bool(context.get("terminal", false)):
+		_open_terminal()
+		training.com_active = bool(context.get("com_active", false))
+		training._update_com()
+	elif bool(context.get("dashboard", false)):
+		_open_dashboard()
+	elif bool(context.get("workstation", false)):
+		training._open_desk(str(context.get("desk", "control")))
+	if bool(context.get("menu_open", false)):
+		game_menu.open_view(str(context.get("menu_view", "menu")))
+	if training.tutorial_active:
+		training._update_tutorial_view()
 	var tutorial_welcome: bool = training._tutorial_mode in ["welcome", "complete", "lesson_review_complete"]
-	player.set_controls_enabled(not game_menu.is_menu_open() and not tutorial_welcome)
+	var another_interface := game_menu.is_menu_open() or terminal.visible or dashboard.visible or training.workstation.visible
+	player.set_controls_enabled(not another_interface and not tutorial_welcome and not training.tutorial_active)
 	_refresh_nearby_interaction_hint()
-	get_viewport().gui_release_focus()
-	hud.restore_focus()
+	if terminal.visible:
+		terminal.focus_entry()
+	elif not another_interface:
+		get_viewport().gui_release_focus()
+		hud.restore_focus()
 
 
 func _close_station_panel() -> void:
@@ -389,8 +484,34 @@ func _on_menu_action(action: String) -> void:
 		training.open_tutorial_lesson(action.get_slice(":", 1).to_int())
 		return
 	match action:
+		"resume":
+			game_menu.close_menu()
+			if training._tutorial_mode == "welcome":
+				training._on_tutorial_exit()
 		"notebook":
 			_open_notebook()
+		"start_training_mission":
+			game_menu.close_menu()
+			if training._tutorial_mode == "welcome":
+				training._on_tutorial_exit()
+			if player.is_station_in_range(get_node("MissionDesk")):
+				training._open_desk("control")
+			else:
+				hud.show_message("Go to MCC-01 in Mission Control and press %s to open the briefing. The mission starts only when you select Start Mission." % _input_manager.get_binding_text("interact"))
+		"restart_tutorial":
+			game_menu.close_menu()
+			training.restart_tutorial()
+		"restart_training":
+			game_menu.close_menu()
+			training.restart_tutorial()
+		"start_over":
+			game_menu.close_menu()
+			training.restart_tutorial()
+			if _api_client.has_session() and _api_client.connection_status == "connected":
+				_restart_tutorial_after_reset = true
+				_track(_api_client.reset_simulation(), "reset")
+			else:
+				hud.show_error("Tutorial progress restarted. The Python session could not be reset while the simulator is offline.")
 		"terminal":
 			_open_terminal()
 		"telemetry":
@@ -400,7 +521,7 @@ func _on_menu_action(action: String) -> void:
 				_track(_api_client.reset_simulation(), "reset")
 		"tutorial":
 			game_menu.close_menu()
-			training.open_tutorial()
+			training.start_tutorial()
 		"review_results":
 			game_menu.close_menu()
 			training.open_results()
@@ -472,6 +593,7 @@ func _on_api_request_completed(
 			_mission_start_pending = false
 		if context == "reset":
 			_mission_start_pending = false
+			_restart_tutorial_after_reset = false
 		if context in ["command", "guided_command", "tutorial_command"]:
 			terminal.show_feedback(error_message)
 			if context == "guided_command":
@@ -513,8 +635,16 @@ func _on_api_request_completed(
 			hud.show_message(tr("UI_CONNECTED_SESSION"))
 			var state: Dictionary = payload.get("state", {})
 			_apply_state(state)
-			if game_menu.current_view == "mission_complete":
+			player.global_position = Vector2(214.0, 470.0)
+			player.velocity = Vector2.ZERO
+			player.set_controls_enabled(true)
+			_close_station_panel()
+			if game_menu.is_menu_open():
 				game_menu.close_menu()
+			if _restart_tutorial_after_reset:
+				_restart_tutorial_after_reset = false
+				training.restart_tutorial()
+			hud.show_message("Training reset. Go to MCC-01 and select Start Mission when you are ready.")
 			_track(_api_client.read_command_catalog(), "command_catalog")
 		"state", "time_scale":
 			_apply_state(payload)
@@ -554,6 +684,7 @@ func _on_api_request_completed(
 		"command_catalog":
 			var commands: Array = payload.get("commands", [])
 			terminal.set_command_catalog(commands)
+			_validate_mission_definition(commands, true)
 		"telemetry":
 			if not _active_session_id.is_empty() and payload.get("session_id") != _active_session_id:
 				return
@@ -563,6 +694,19 @@ func _on_api_request_completed(
 				training.telemetry_loaded(payload)
 		"training_events":
 			training.record_events(payload.get("items", []))
+
+
+func _validate_mission_definition(command_catalog: Array = [], command_catalog_loaded := false) -> void:
+	_mission_validation_errors = MISSION_VALIDATOR.validate(
+		training.guide.definition,
+		self,
+		command_catalog,
+		true,
+		command_catalog_loaded
+	)
+	_mission_definition_valid = _mission_validation_errors.is_empty()
+	if not _mission_definition_valid:
+		hud.show_error("Mission guidance validation failed: %s" % "; ".join(_mission_validation_errors))
 
 
 func _apply_state(state: Dictionary) -> void:

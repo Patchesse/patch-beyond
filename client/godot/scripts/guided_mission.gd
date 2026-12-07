@@ -272,7 +272,7 @@ func details() -> String:
 	return "\n".join(lines)
 
 
-func description() -> String:
+func description(runtime_state: Dictionary = {}, interaction_key := "E") -> String:
 	var state := summary()
 	if mission_status == "completed":
 		return "%d/%d required objectives complete. Review results at MCC-01." % [required_completed(), required_total()]
@@ -282,6 +282,15 @@ func description() -> String:
 		return "Mission available at MCC-01. Review the briefing and select Start Mission."
 	if session_id.is_empty() or not connected:
 		return "The mission is active. Reconnect to the local simulator to continue."
+	if current_objective_id == "receive-response":
+		if current_event() == "response":
+			var simulation: Dictionary = runtime_state.get("simulation", {})
+			var pending := int(simulation.get("pending_event_count", 0))
+			if pending <= 0:
+				return "At COM-01, check the command status. No Python event is pending; if the request was rejected, correct it in the terminal and select Send."
+			return "At COM-01, select Next Event in Signal Propagation%s until Python reports Response received. The virtual clock is paused, so waiting alone will not advance it." % (" (%d pending)" % pending if pending > 1 else "")
+		if current_event() == "telemetry":
+			return "Go to TLM-01 and press %s. Inspect the delivered status, unit, reception time, and Python provenance." % interaction_key
 	if assistance >= 2:
 		return "%d/%d objectives complete." % [required_completed(), required_total()]
 	var action := str(state["action"])
@@ -293,6 +302,34 @@ func description() -> String:
 	if not status.is_empty():
 		lines.append(status)
 	return "\n".join(lines)
+
+
+func contextual_help(runtime_state: Dictionary = {}, interaction_key := "E") -> String:
+	var state := summary()
+	var objective := current()
+	if mission_status == "completed":
+		return "MISSION COMPLETE\nReview your results at MCC-01. Use Restart Mission only if you want to reset the Python session and replay."
+	var destination := str(state.get("current_station", "MCC-01"))
+	var action := description(runtime_state, interaction_key)
+	var expected := str(state.get("expected", ""))
+	var reason := status
+	if reason.is_empty():
+		if current_objective_id == "receive-response" and current_event() == "response":
+			var simulation: Dictionary = runtime_state.get("simulation", {})
+			var pending := int(simulation.get("pending_event_count", 0))
+			if pending > 0 and str(simulation.get("status", "paused")) == "paused":
+				reason = "The Python virtual clock is paused and %d event(s) are queued." % pending
+			elif pending == 0:
+				reason = "Python reports no queued event yet; check the command state at COM-01."
+			else:
+				reason = "Python has not confirmed the response event yet."
+		elif current_objective_id == "receive-response" and current_event() == "telemetry":
+			reason = "The response arrived; the objective remains open until the packet is inspected at TLM-01."
+		else:
+			reason = "This objective advances only after the displayed operation is completed."
+	var objective_name := str(objective.get("objective", "Mission objective"))
+	var key_hint := "Use %s to interact." % interaction_key if destination in ["MCC-01", "COM-01", "TLM-01", "COM access"] else ""
+	return "CURRENT OBJECTIVE\n%s\n\nDESTINATION\n%s\n\nACTION\n%s\n%s\n\nEXPECTED RESULT\n%s\n\nWHY IT IS STILL INCOMPLETE\n%s" % [objective_name, destination, action, key_hint, expected, reason]
 
 
 func _advance_objective() -> void:

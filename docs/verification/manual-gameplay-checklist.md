@@ -17,8 +17,14 @@ mark a line complete based only on the automated tests.
   the same live API state. A prior visual run against an already active default
   port correctly did not reset or attach to that existing session.
 
-## Automated captures reviewed — 4 December 2026
+## Automated captures reviewed — 6 December 2026
 
+- [x] The launch menu is visible on startup and shows Start Tutorial, Start
+  Training Mission, Controls, Settings, and Quit. Continue Mission appears for
+  an active session. [Launch menu capture](screenshots/launch-menu.png).
+- [x] Automated tutorial progression now covers 12 actions, including starting
+  the mission at MCC, opening/closing Operations Notebook, and opening/cancelling
+  Restart Mission. Restart Training confirmation preserves active mission state.
 - [x] Captured and inspected the main view at 1280×720, 1366×768,
   1600×900, 1920×1080 and 2560×1440; the test checked viewport bounds and
   sidebar grid overflow.
@@ -35,12 +41,18 @@ mark a line complete based only on the automated tests.
   physical input and accessibility checks below.
 - [x] Captured the first-launch tutorial at five window sizes and reviewed the
   connected COM, TLM provenance, and mission-complete screens.
+- [x] Captured the response guidance at COM-01, including the paused-clock
+  explanation, and checked that the simulation sidebar no longer overlaps the
+  persistent controls bar at 720p.
 
 ## Remaining manual checks
 
+- [ ] With a mouse and keyboard, choose Start Tutorial from the launch menu and
+  perform lessons; then repeat with Start Training Mission and verify MCC waits
+  for the explicit Start Mission click.
 - [ ] Start a fresh local API. Verify that connecting leaves Mission 00 available, then approach MCC-01 and select Start Mission. Reopen MCC and confirm it says Resume Mission without changing session or progress.
 - [ ] During an active mission at 1/8, open and close a lesson through F1, Help, and Main Menu. Confirm Python session ID, mission progress and scientific time remain unchanged.
-- [ ] Open the Operations Notebook with J; search and filter each category, save/open/remove a note, close and reopen it, then restart the game and verify local persistence. Rebind J and restore it to the default.
+- [ ] Open the Operations Notebook with F5 or the clickable bottom bar/menu; search and filter each category, save/open/remove a note, close and reopen it, then restart the game and verify local persistence. Confirm a saved legacy J binding migrated to F5 + J, then rebind and restore the shortcut.
 - [ ] In COM, search for a supported command, type it into the entry field yourself, and confirm opening/searching the reference neither inserts nor executes it. Submit only with Enter or Send.
 - [ ] Review semantic colors and text contrast on COM/TLM/MCC, station identity labels and destination indicators with physical input. Complete keyboard-only navigation and localization checks.
 - [ ] Inspect all four thresholds with F8 in a development build. Check the
@@ -92,10 +104,13 @@ From a PowerShell window at the repository root, start Python first:
 python -m patch_beyond.api --port 8765
 ```
 
-In a second PowerShell window, also from the repository root:
+In a second PowerShell window, also from the repository root, resolve the
+Godot project path explicitly:
 
 ```powershell
-& "C:\Tools\Godot\Godot_v4.7.2-stable_win64.exe" --path ".\client\godot"
+$godot = "C:\Tools\Godot\Godot_v4.7.2-stable_win64.exe"
+$project = (Resolve-Path ".\client\godot").Path
+& $godot --path $project
 ```
 
 The relative path works from the repository root. If PowerShell starts in

@@ -19,7 +19,7 @@ const DEFAULT_BINDINGS := {
 	"open_mission": [KEY_F2],
 	"open_telemetry": [KEY_F3],
 	"open_terminal": [KEY_F4],
-	"open_notebook": [KEY_J],
+	"open_notebook": [KEY_F5],
 	"toggle_simulation_pause": [KEY_P],
 }
 
@@ -224,7 +224,22 @@ func _load_preferences() -> void:
 		var stored: Variant = _config.get_value("controls", action, null)
 		if stored is Array and not stored.is_empty():
 			_apply_keys(action, stored)
+	_migrate_notebook_binding()
 	_apply_display_preferences()
+
+
+func _migrate_notebook_binding() -> void:
+	# Preserve the former default shortcut for existing installations while making
+	# the documented F5 shortcut available after an upgrade.
+	var keys: Array[int] = []
+	for event in InputMap.action_get_events("open_notebook"):
+		if event is InputEventKey and event.physical_keycode != 0:
+			keys.append(event.physical_keycode)
+	if KEY_J in keys and KEY_F5 not in keys:
+		keys.push_front(KEY_F5)
+		_apply_keys("open_notebook", keys)
+		_config.set_value("controls", "open_notebook", keys)
+		_config.save(_config_path)
 
 
 func _migrate_resolution_preference() -> void:

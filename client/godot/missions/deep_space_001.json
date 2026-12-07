@@ -17,6 +17,9 @@
       "actions": {
         "mission_start": "Read the mission briefing and select Start Mission."
       },
+      "operation_ids_by_event": {
+        "mission_start": "mcc.start_mission"
+      },
       "expected_by_event": {
         "mission_start": "The active Python session is attached to this mission and progress begins at 1/8."
       },
@@ -36,6 +39,11 @@
         "approach_door": "Follow the COM signs to the east corridor door.",
         "door_open": "Use the interaction prompt to open the door.",
         "com_near": "Pass through the open doorway and approach COM-01."
+      },
+      "operation_ids_by_event": {
+        "approach_door": "facility.navigate",
+        "door_open": "facility.open_door",
+        "com_near": "station.interact"
       },
       "expected_by_event": {
         "approach_door": "The door shows a contextual interaction prompt.",
@@ -60,6 +68,10 @@
         "com_open": "Press the interaction key at COM-01.",
         "link_read": "Read Link Status, then select Acknowledge link."
       },
+      "operation_ids_by_event": {
+        "com_open": "communications.open",
+        "link_read": "communications.acknowledge_link"
+      },
       "expected_by_event": {
         "com_open": "The link monitor, spacecraft schematic, and command entry appear.",
         "link_read": "Python reports the configured distance, calculated one-way light time, processing delay, and round-trip time."
@@ -79,6 +91,9 @@
       "action": "Send a supported command to request the spacecraft's condition.",
       "actions": {
         "command": "Enter request_telemetry and select Send."
+      },
+      "operation_ids_by_event": {
+        "command": "communications.submit_command"
       },
       "commands": {
         "command": "request_telemetry"
@@ -106,6 +121,11 @@
         "arrival": "Select Next Event to reach the spacecraft.",
         "processing": "Advance through the modeled processing delay."
       },
+      "operation_ids_by_event": {
+        "departure": "simulation.next_event",
+        "arrival": "simulation.next_event",
+        "processing": "simulation.next_event"
+      },
       "expected_by_event": {
         "departure": "Python confirms the command ID and scheduled arrival time.",
         "arrival": "The outbound leg completes after the model-calculated one-way virtual time.",
@@ -124,10 +144,14 @@
       "events": ["response", "telemetry"],
       "room": "Telemetry",
       "station": "TLM-01",
-      "action": "Wait for delivery, then open TLM-01 to inspect the returned packet.",
+      "action": "Receive the response at COM-01, then inspect its Python-delivered packet at TLM-01.",
       "actions": {
-        "response": "Advance the clock or wait for the return signal.",
-        "telemetry": "Open TLM-01 and review the packet from Python."
+        "response": "At COM-01, select Next Event in Signal Propagation. Repeat until Python reports the response. The virtual clock starts paused, so waiting alone will not advance it.",
+        "telemetry": "After the response arrives, go to TLM-01, use the interaction key, and inspect spacecraft.operational_status, its unit, reception time, and Python provenance."
+      },
+      "operation_ids_by_event": {
+        "response": "simulation.next_event",
+        "telemetry": "telemetry.inspect_packet"
       },
       "expected_by_event": {
         "response": "Python completes the response after the modeled outbound, processing, and return delays.",
@@ -149,6 +173,9 @@
       "actions": {
         "interpret": "Select the status value shown in the packet."
       },
+      "operation_ids_by_event": {
+        "interpret": "telemetry.select_status"
+      },
       "expected_by_event": {
         "interpret": "Your interpretation matches the authoritative Python measurement."
       },
@@ -167,6 +194,10 @@
       "actions": {
         "review": "Return to MCC-01 and open the results review.",
         "complete": "Select Acknowledge results."
+      },
+      "operation_ids_by_event": {
+        "review": "mcc.review_results",
+        "complete": "mcc.acknowledge_results"
       },
       "expected_by_event": {
         "review": "The modeled distance, command response, and signal timing are available.",

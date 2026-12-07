@@ -77,11 +77,13 @@ func _build_training_monitors() -> void:
 	_guide_monitor = _add_monitor("Operational guidance")
 	var link_column := _link_monitor.get_parent().get_parent()
 	_acknowledge = Button.new()
+	_acknowledge.name = "AcknowledgeLinkButton"
 	_acknowledge.text = "Acknowledge link"
 	_acknowledge.pressed.connect(func() -> void: acknowledge_link.emit())
 	link_column.add_child(_acknowledge)
 	var signal_column := signal_scroll.get_parent()
 	_next_event = Button.new()
+	_next_event.name = "TerminalNextEventButton"
 	_next_event.text = "Next Event"
 	_next_event.pressed.connect(func() -> void: next_event_requested.emit())
 	signal_column.add_child(_next_event)

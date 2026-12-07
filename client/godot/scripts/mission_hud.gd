@@ -11,6 +11,9 @@ signal terminal_requested
 signal mission_requested
 signal menu_requested
 signal help_requested
+signal mission_help_requested
+signal notebook_requested
+signal restart_requested
 
 var _input_manager: PatchBeyondInputManager
 var _api_label: Label
@@ -31,6 +34,7 @@ var _hint_label: Label
 var _message_label: Label
 var _command_label: Label
 var _guide: Label
+var _quick_buttons: Dictionary = {}
 var _header: PanelContainer
 var _sidebar: PanelContainer
 var _sidebar_toggle: Button
@@ -273,11 +277,11 @@ func _build_simulation_sidebar() -> void:
 	var margin := MarginContainer.new()
 	margin.add_theme_constant_override("margin_left", 14)
 	margin.add_theme_constant_override("margin_right", 14)
-	margin.add_theme_constant_override("margin_top", 12)
-	margin.add_theme_constant_override("margin_bottom", 12)
+	margin.add_theme_constant_override("margin_top", 6)
+	margin.add_theme_constant_override("margin_bottom", 6)
 	_sidebar.add_child(margin)
 	var column := VBoxContainer.new()
-	column.add_theme_constant_override("separation", 8)
+	column.add_theme_constant_override("separation", 4)
 	margin.add_child(column)
 	_mission_title_label = Label.new()
 	_mission_title_label.name = "MissionTitle"
@@ -319,14 +323,18 @@ func _build_simulation_sidebar() -> void:
 	_objective_action.add_theme_color_override("font_color", Color("62dceb"))
 	column.add_child(_objective_action)
 	var details_button := _add_button(column, "MissionDetailsButton", "Mission Details", func() -> void: mission_requested.emit())
-	details_button.custom_minimum_size.y = 34
+	details_button.custom_minimum_size.y = 32
+	var need_help := _add_button(column, "NeedHelpButton", "Need Help?", func() -> void: mission_help_requested.emit())
+	need_help.custom_minimum_size.y = 30
 	var assistance := OptionButton.new()
 	assistance.name = "GuidanceLevel"
+	assistance.custom_minimum_size.y = 32
 	for option in ["Full guidance", "Reduced guidance", "Independent operation"]:
 		assistance.add_item(option)
 	assistance.item_selected.connect(func(level: int) -> void: guidance_changed.emit(level))
 	column.add_child(assistance)
 	_connect_button = _add_button(column, "ConnectButton", tr("UI_CONNECT"), func() -> void: connect_requested.emit())
+	_connect_button.custom_minimum_size.y = 34
 	var clock_summary := HBoxContainer.new()
 	clock_summary.name = "ClockSummary"
 	clock_summary.add_theme_constant_override("separation", 8)
@@ -334,7 +342,7 @@ func _build_simulation_sidebar() -> void:
 	_time_label = _add_status_line(clock_summary, "SimulationTime", "%s: —" % tr("UI_TIME"))
 	_status_label = _add_status_line(clock_summary, "SimulationStatus", "%s: —" % tr("UI_STATUS"))
 	var details_toggle := _add_button(column, "SimulationDetailsToggle", "Simulation data and controls  +", _toggle_simulation_details)
-	details_toggle.custom_minimum_size.y = 34
+	details_toggle.custom_minimum_size.y = 32
 	var scroll := ScrollContainer.new()
 	scroll.name = "SimulationSidebarScroll"
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -486,31 +494,71 @@ func _build_control_hints() -> void:
 	footer.anchor_right = 0.98
 	footer.anchor_top = 1.0
 	footer.anchor_bottom = 1.0
-	footer.offset_top = -28.0
-	footer.offset_bottom = -4.0
+	footer.offset_top = -62.0
+	footer.offset_bottom = -5.0
 	footer.mouse_filter = Control.MOUSE_FILTER_PASS
 	add_child(footer)
 	var margin := MarginContainer.new()
 	margin.add_theme_constant_override("margin_left", 12)
 	margin.add_theme_constant_override("margin_right", 12)
-	margin.add_theme_constant_override("margin_top", 4)
-	margin.add_theme_constant_override("margin_bottom", 4)
+	margin.add_theme_constant_override("margin_top", 2)
+	margin.add_theme_constant_override("margin_bottom", 2)
 	footer.add_child(margin)
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 8)
-	margin.add_child(row)
+	var rows := VBoxContainer.new()
+	rows.add_theme_constant_override("separation", 2)
+	margin.add_child(rows)
+	var character_row := HBoxContainer.new()
+	character_row.add_theme_constant_override("separation", 8)
+	rows.add_child(character_row)
 	var label := Label.new()
-	label.text = tr("DESIGN_CONTROLS_LABEL")
-	label.add_theme_font_size_override("font_size", 11)
+	label.text = "CHARACTER"
+	label.add_theme_font_size_override("font_size", 10)
 	label.add_theme_color_override("font_color", Color("62dceb"))
-	row.add_child(label)
+	character_row.add_child(label)
 	_guide = Label.new()
 	_guide.name = "CompactControlsGuide"
 	_guide.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_guide.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_guide.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_guide.add_theme_font_size_override("font_size", 12)
-	row.add_child(_guide)
+	_guide.add_theme_font_size_override("font_size", 10)
+	character_row.add_child(_guide)
+	var access_row := HBoxContainer.new()
+	access_row.name = "QuickAccessControls"
+	access_row.add_theme_constant_override("separation", 5)
+	rows.add_child(access_row)
+	var access_label := Label.new()
+	access_label.text = "QUICK ACCESS"
+	access_label.add_theme_font_size_override("font_size", 10)
+	access_label.add_theme_color_override("font_color", Color("eac16c"))
+	access_row.add_child(access_label)
+	_add_quick_access(access_row, "HelpQuickAccess", "open_help", "Help", func() -> void: help_requested.emit())
+	_add_quick_access(access_row, "MissionQuickAccess", "open_mission", "Mission", func() -> void: mission_requested.emit())
+	_add_quick_access(access_row, "TelemetryQuickAccess", "open_telemetry", "Telemetry", func() -> void: telemetry_requested.emit())
+	_add_quick_access(access_row, "TerminalQuickAccess", "open_terminal", "Terminal", func() -> void: terminal_requested.emit())
+	_add_quick_access(access_row, "NotebookQuickAccess", "open_notebook", "Notebook", func() -> void: notebook_requested.emit())
+	_add_quick_access(access_row, "ClockQuickAccess", "toggle_simulation_pause", "Clock", _toggle_clock)
+	var next_event := _add_button(access_row, "NextEventQuickAccess", "Next Event", func() -> void: step_requested.emit())
+	next_event.custom_minimum_size = Vector2(88.0, 24.0)
+	next_event.add_theme_font_size_override("font_size", 10)
+	_quick_buttons["next_event"] = next_event
+	var restart := _add_button(access_row, "RestartMissionQuickAccess", "Restart", func() -> void: restart_requested.emit())
+	restart.custom_minimum_size = Vector2(76.0, 24.0)
+	restart.add_theme_font_size_override("font_size", 10)
+	restart.tooltip_text = "Restart Mission · Python session and mission progress"
+	_add_quick_access(access_row, "MenuQuickAccess", "open_menu", "Menu", func() -> void: menu_requested.emit())
+
+
+func _add_quick_access(parent: Control, node_name: String, action: String, caption: String, callback: Callable) -> void:
+	var button := _add_button(parent, node_name, "", callback)
+	button.custom_minimum_size = Vector2(75.0, 24.0)
+	button.add_theme_font_size_override("font_size", 10)
+	_quick_buttons[action] = button
+
+
+func _toggle_clock() -> void:
+	if _is_paused:
+		resume_requested.emit()
+	else:
+		pause_requested.emit()
 
 
 func _layout_for_viewport() -> void:
@@ -533,7 +581,7 @@ func _layout_for_viewport() -> void:
 	_sidebar.offset_left = -sidebar_width - 24.0
 	_sidebar.offset_right = -24.0
 	_sidebar.offset_top = 116.0
-	_sidebar.offset_bottom = -40.0
+	_sidebar.offset_bottom = -86.0
 	_header.offset_left = -sidebar_width - 24.0
 	_header.offset_right = -24.0
 	_sidebar_toggle.visible = true
@@ -563,7 +611,7 @@ func set_mission_progress(summary: Dictionary, instructions: String) -> void:
 	var destination := str(summary.get("current_station", ""))
 	_destination_label.text = "Destination · %s" % destination if not destination.is_empty() else ""
 	var action := instructions
-	if summary.get("current_event", "") in ["briefing", "approach_door", "door_open", "com_near", "com_open", "telemetry"]:
+	if summary.get("current_event", "") in ["mission_start", "door_open", "com_open"]:
 		action = "[%s] %s" % [_input_manager.get_binding_text("interact"), action]
 	_objective_action.text = action
 	_objective_action.max_lines_visible = 2
@@ -681,6 +729,18 @@ func _refresh_controls() -> void:
 		tr("UI_CONNECT_REQUIRED") if not _has_session else
 		tr("UI_NO_PENDING_EVENTS") if _pending_events <= 0 else ""
 	)
+	var quick_step := _quick_buttons.get("next_event") as Button
+	if quick_step != null:
+		quick_step.disabled = not _has_session or _pending_events <= 0 or _busy
+		quick_step.tooltip_text = _step_button.tooltip_text
+	var quick_clock := _quick_buttons.get("toggle_simulation_pause") as Button
+	if quick_clock != null:
+		quick_clock.disabled = not _has_session or _busy
+		quick_clock.tooltip_text = "Resume the Python simulation clock" if _is_paused else "Pause the Python simulation clock"
+	var restart := find_child("RestartMissionQuickAccess", true, false) as Button
+	if restart != null:
+		restart.disabled = not _has_session or _busy
+		restart.tooltip_text = tr("UI_CONNECT_REQUIRED") if not _has_session else "Restart Mission · Python session and mission progress"
 	var connect_button := find_child("ConnectButton", true, false) as Button
 	if connect_button != null:
 		connect_button.disabled = _busy
@@ -705,32 +765,28 @@ func _control_reason(
 func _refresh_guide() -> void:
 	if not is_instance_valid(_guide):
 		return
-	if not _show_all_controls:
-		_guide.text = "%s — Help" % _input_manager.get_binding_text("open_help")
-		_guide.visible = _controls_guide_visible
-		return
-	_guide.text = "%s %s %s %s — %s   |   %s — %s   |   %s — %s   |   %s — %s   |   %s — %s   |   %s — %s   |   %s — %s   |   %s — %s" % [
+	_guide.text = "Move WASD / Arrows (%s · %s · %s · %s)  ·  Run %s  ·  Crouch %s  ·  Jump %s  ·  Interact %s  ·  Menu %s" % [
 		_input_manager.get_binding_text("move_up"),
 		_input_manager.get_binding_text("move_left"),
 		_input_manager.get_binding_text("move_down"),
 		_input_manager.get_binding_text("move_right"),
-		tr("HELP_MOVE_SHORT"),
 		_input_manager.get_binding_text("sprint"),
-		tr("HELP_RUN_SHORT"),
 		_input_manager.get_binding_text("crouch"),
-		tr("HELP_CROUCH_SHORT"),
 		_input_manager.get_binding_text("jump"),
-		tr("HELP_JUMP_SHORT"),
 		_input_manager.get_binding_text("interact"),
-		tr("HELP_INTERACT_SHORT"),
-		_input_manager.get_binding_text("toggle_simulation_pause"),
-		tr("HELP_PAUSE_SHORT"),
-		_input_manager.get_binding_text("open_help"),
-		tr("HELP_SHORT"),
 		_input_manager.get_binding_text("open_menu"),
-		tr("HELP_MENU_SHORT"),
 	]
-	_guide.visible = _controls_guide_visible
+	_guide.visible = _controls_guide_visible or _show_all_controls
+	for action in ["open_help", "open_mission", "open_telemetry", "open_terminal", "open_notebook", "toggle_simulation_pause", "open_menu"]:
+		var button := _quick_buttons.get(action) as Button
+		if button == null:
+			continue
+		var captions := {
+			"open_help": "Help", "open_mission": "Mission", "open_telemetry": "Telemetry",
+			"open_terminal": "Terminal", "open_notebook": "Notebook",
+			"toggle_simulation_pause": "Clock", "open_menu": "Menu",
+		}
+		button.text = "%s %s" % [_input_manager.get_binding_text(action), captions[action]]
 
 
 func _on_speed_selected(index: int) -> void:

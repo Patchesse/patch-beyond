@@ -3,6 +3,8 @@ class_name MissionGameMenu
 
 signal action_requested(action: String)
 signal menu_visibility_changed(is_open: bool)
+signal restart_confirmation_requested(kind: String)
+signal restart_confirmation_cancelled(kind: String)
 
 var current_view := ""
 var _title: Label
@@ -14,14 +16,19 @@ var _capture_buttons: Dictionary = {}
 var _mission_state: Dictionary = {}
 var _mission_summary: Dictionary = {}
 var _mission_details := ""
+var _mission_help_text := ""
 var _confirmation: Control
 var _confirm_reset_button: Button
 var _cancel_reset_button: Button
+var _confirmation_title: Label
+var _confirmation_description: Label
+var _pending_restart_kind := "mission"
 var _back_to_game: Button
 var _input_manager: PatchBeyondInputManager
 var _api_client: PatchBeyondApiClient
 var _tutorial_lesson_selector: OptionButton
 var _tutorial_lesson_index := 0
+var _launch_menu := false
 
 
 func _ready() -> void:
@@ -37,6 +44,16 @@ func _ready() -> void:
 
 
 func open_view(view: String) -> void:
+	_launch_menu = false
+	_display_view(view)
+
+
+func open_launch_menu() -> void:
+	_launch_menu = true
+	_display_view("menu")
+
+
+func _display_view(view: String) -> void:
 	var was_open := visible
 	current_view = view
 	visible = true
@@ -73,9 +90,33 @@ func open_mission_complete(summary: Dictionary) -> void:
 	open_view("mission_complete")
 
 
+func open_mission_help(help_text: String) -> void:
+	_mission_help_text = help_text
+	open_view("mission_help")
+
+
 func request_reset_confirmation() -> void:
+	request_restart_confirmation("mission")
+
+
+func request_restart_confirmation(kind: String) -> void:
 	if not visible:
 		open_view("menu")
+	_pending_restart_kind = kind if kind in ["mission", "training", "start_over"] else "mission"
+	match _pending_restart_kind:
+		"training":
+			_confirmation_title.text = "Restart Training?"
+			_confirmation_description.text = "This clears tutorial lesson progress and returns to the tutorial welcome screen. Your active mission, Python session, notebook entries, controls, and display settings are kept."
+			_confirm_reset_button.text = "Restart Training"
+		"start_over":
+			_confirmation_title.text = "Start Over?"
+			_confirmation_description.text = "This resets tutorial progress and, when connected, the Python session, virtual clock, commands, telemetry, mission progress, and Patchesse's position. Notebook entries and preferences are kept."
+			_confirm_reset_button.text = "Start Over"
+		_:
+			_confirmation_title.text = "Restart Mission?"
+			_confirmation_description.text = "Restart Mission will reset the active Python session, virtual clock, command history, telemetry, mission progress, and Patchesse's starting position. Notebook entries, controls, and display preferences are kept."
+			_confirm_reset_button.text = "Restart Mission"
+	restart_confirmation_requested.emit(_pending_restart_kind)
 	_confirmation.visible = true
 	_cancel_reset_button.grab_focus()
 
@@ -165,14 +206,16 @@ func _build_reset_confirmation() -> void:
 	column.add_theme_constant_override("separation", 12)
 	margin.add_child(column)
 	var title := Label.new()
-	title.text = tr("UI_RESET_CONFIRM_TITLE")
+	title.text = "Restart Mission?"
 	title.add_theme_font_size_override("font_size", 20)
 	column.add_child(title)
+	_confirmation_title = title
 	var description := Label.new()
-	description.text = tr("UI_RESET_CONFIRM_TEXT")
+	description.text = "Restart Mission will reset the active Python session, virtual clock, command history, telemetry, mission progress, and Patchesse's starting position. Notebook entries, controls, and display preferences are kept."
 	description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	description.custom_minimum_size.y = 54.0
 	column.add_child(description)
+	_confirmation_description = description
 	var actions := HBoxContainer.new()
 	actions.add_theme_constant_override("separation", 12)
 	column.add_child(actions)
@@ -193,13 +236,21 @@ func _build_reset_confirmation() -> void:
 
 
 func _confirm_reset() -> void:
-	close_reset_confirmation()
-	action_requested.emit("reset_simulation")
+	var action := "reset_simulation"
+	if _pending_restart_kind == "training":
+		action = "restart_training"
+	elif _pending_restart_kind == "start_over":
+		action = "start_over"
+	close_reset_confirmation(false)
+	action_requested.emit(action)
 
 
-func close_reset_confirmation() -> void:
-	if is_instance_valid(_confirmation):
-		_confirmation.visible = false
+func close_reset_confirmation(cancelled := true) -> void:
+	if not is_instance_valid(_confirmation) or not _confirmation.visible:
+		return
+	_confirmation.visible = false
+	if cancelled:
+		restart_confirmation_cancelled.emit(_pending_restart_kind)
 
 
 func is_reset_confirmation_open() -> bool:
@@ -229,6 +280,8 @@ func _build_view() -> void:
 			_build_main_menu()
 		"help":
 			_build_help()
+		"mission_help":
+			_build_mission_help()
 		"controls":
 			_build_controls()
 		"settings":
@@ -244,16 +297,21 @@ func _build_view() -> void:
 
 func _build_main_menu() -> void:
 	_title.text = tr("MENU_TITLE")
-	_add_action_button(tr("UI_BACK_TO_GAME"), "resume")
+	var mission_status := str(_mission_summary.get("mission_status", "not_started"))
+	if mission_status == "active":
+		_add_action_button("Continue Mission", "resume")
+	elif not _launch_menu:
+		_add_action_button(tr("UI_BACK_TO_GAME"), "resume")
+	_add_action_button("Start Tutorial", "tutorial")
+	_add_action_button("Start Training Mission", "start_training_mission")
 	_add_action_button(tr("MENU_CONTROLS"), "controls")
 	_add_action_button(tr("MENU_SETTINGS"), "settings")
 	_add_action_button(tr("MENU_MISSION_INFO"), "mission")
 	_add_action_button("Operations Notebook", "notebook")
-	_add_action_button("Tutorial", "tutorial")
 	_add_action_button(tr("MENU_HELP"), "help")
-	_add_action_button(tr("MENU_TERMINAL"), "terminal")
-	_add_action_button(tr("MENU_TELEMETRY"), "telemetry")
-	_add_action_button(tr("MENU_RESET"), "confirm_reset")
+	_add_action_button("Restart Mission", "confirm_reset")
+	_add_action_button("Restart Training", "restart_training")
+	_add_action_button("Start Over", "start_over")
 	_add_action_button(tr("MENU_QUIT"), "quit")
 	set_session_available(_api_client.has_session() and _api_client.connection_status == "connected")
 
@@ -266,14 +324,14 @@ func _build_help() -> void:
 	_add_help_category("Scientific commands", tr("HELP_SCIENCE"))
 	_add_help_category("Simulation time", "Pause, Resume, and Next Event control the Python virtual clock. They do not pause Patchesse's movement.")
 	_add_help_category("Mission objectives", "The sidebar shows the current required objective. Mission Details lists completed, current, and optional objectives separately.")
-	_add_help_category("Operations Notebook", "Press J to open your saved, searchable reference notes. You can also open it from the main menu or Mission Information.")
+	_add_help_category("Operations Notebook", "Press %s or select Notebook in the bottom bar or menu. Save command syntax, mission guidance, tutorial lessons, station references, and science notes; entries persist on this computer." % _input_manager.get_binding_text("open_notebook"))
 	_add_action_button("Open Operations Notebook", "notebook")
 	_add_action_button("Start or replay tutorial", "tutorial")
 	var lesson_row := HBoxContainer.new()
 	_content.add_child(lesson_row)
 	_tutorial_lesson_selector = OptionButton.new()
 	_tutorial_lesson_selector.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	for lesson in ["Movement", "Sprint", "Crouch", "Jump", "Interaction", "Computer operation", "Virtual commands", "Simulation controls", "Telemetry"]:
+	for lesson in ["Movement", "Start the mission", "Sprint", "Crouch", "Jump", "Interaction", "Computer operation", "Virtual commands", "Simulation controls", "Telemetry", "Operations Notebook", "Restart safely"]:
 		_tutorial_lesson_selector.add_item("Review · " + lesson)
 	_tutorial_lesson_selector.item_selected.connect(func(index: int) -> void: _tutorial_lesson_index = index)
 	lesson_row.add_child(_tutorial_lesson_selector)
@@ -282,6 +340,14 @@ func _build_help() -> void:
 	lesson_button.pressed.connect(func() -> void: _on_menu_action("tutorial_lesson"))
 	lesson_row.add_child(lesson_button)
 	_add_action_button("Review controls", "controls")
+	_add_action_button(tr("MENU_BACK"), "menu")
+
+
+func _build_mission_help() -> void:
+	_title.text = "Need Help? · Current Mission Objective"
+	_add_label(_mission_help_text if not _mission_help_text.is_empty() else "Mission guidance is not available until a required objective is active.")
+	_add_action_button("Mission Details", "mission")
+	_add_action_button("Open Operations Notebook", "notebook")
 	_add_action_button(tr("MENU_BACK"), "menu")
 
 
@@ -368,7 +434,7 @@ func _build_mission_complete() -> void:
 	_add_label("Training complete — more missions are planned.")
 	_add_action_button("Review Results", "review_results")
 	_add_action_button(tr("UI_BACK_TO_GAME"), "resume")
-	_add_action_button("Replay Training", "replay_training")
+	_add_action_button("Restart Mission", "confirm_reset")
 
 
 func _add_help_category(title: String, body: String) -> void:
@@ -418,18 +484,21 @@ func _add_label(text_value: String) -> Label:
 func _on_menu_action(action: String) -> void:
 	match action:
 		"resume":
-			close_menu()
-		"menu", "controls", "settings", "mission", "help", "mission_complete":
+			action_requested.emit("resume")
+		"menu", "controls", "settings", "mission", "help", "mission_help", "mission_complete":
 			open_view(action)
-		"tutorial", "review_results", "notebook":
+		"tutorial", "review_results", "notebook", "start_training_mission", "restart_tutorial":
 			action_requested.emit(action)
 		"tutorial_lesson":
 			action_requested.emit("tutorial_lesson:%d" % _tutorial_lesson_index)
 		"replay_training":
 			request_reset_confirmation()
 		"confirm_reset":
-			_confirmation.visible = true
-			_cancel_reset_button.grab_focus()
+			request_restart_confirmation("mission")
+		"restart_training":
+			request_restart_confirmation("training")
+		"start_over":
+			request_restart_confirmation("start_over")
 		"restore_bindings":
 			_input_manager.restore_default_bindings()
 			_status.text = tr("CONTROLS_RESTORED")

@@ -4,6 +4,7 @@ const MAIN_SCENE: PackedScene = preload("res://scenes/world/mission_control.tscn
 const MENU_SCRIPT: Script = preload("res://scripts/game_menu.gd")
 const INPUT_MANAGER_SCRIPT: Script = preload("res://scripts/input_manager.gd")
 const API_CLIENT_SCRIPT: Script = preload("res://scripts/api_client.gd")
+const DOOR = preload("res://scripts/facility_door.gd")
 
 var _failed := false
 var _observed_menu_actions: Array[String] = []
@@ -34,8 +35,13 @@ func _run() -> void:
 	var mission := MAIN_SCENE.instantiate() as Node2D
 	root.add_child(mission)
 	await process_frame
-	_check(mission.training._tutorial_mode == "welcome" and mission.training._tutorial_panel.visible, "First launch did not offer Start Tutorial and Skip Tutorial")
-	mission.training._tutorial_primary.pressed.emit()
+	var launch_menu: MissionGameMenu = mission.get_node("UI/GameMenu")
+	_check(launch_menu.is_menu_open(), "The main menu did not appear on launch")
+	var launch_actions: Dictionary = launch_menu.get("_action_buttons")
+	for action in ["tutorial", "start_training_mission", "controls", "settings", "quit"]:
+		_check(launch_actions.has(action), "The launch menu is missing %s" % action)
+	_check(not launch_actions.has("resume"), "A fresh launch should not offer a spurious Back to Game action")
+	(launch_actions.get("tutorial") as Button).pressed.emit()
 	await process_frame
 	_check(mission.training.tutorial_active and mission.training.tutorial_index == 0, "Start Tutorial did not begin the movement lesson")
 	var tutorial_start: Vector2 = mission.get_node("Player").global_position
@@ -50,8 +56,30 @@ func _run() -> void:
 	_check(mission.training.guide.required_completed() == 0, "Tutorial movement changed mission objective progress")
 	mission.training._tutorial_primary.pressed.emit()
 	await process_frame
-	_check(mission.training.tutorial_index == 1, "Continue did not advance to the second tutorial lesson")
 	var tutorial_player := mission.get_node("Player") as PatchessePlayer
+	_check(mission.training.tutorial_index == 1 and str(mission.training.TUTORIAL_LESSONS[1]["id"]) == "mission_start", "The tutorial did not teach mission initiation after movement")
+	mission.training._update_objective_route()
+	var tutorial_route: PackedVector2Array = mission.get_node("FacilityLayout").get("_route")
+	_check(not tutorial_route.is_empty() and tutorial_route[-1].distance_to(Vector2(214.0, 460.0)) < 20.0, "The mission-start tutorial did not guide Patchesse to MCC-01")
+	tutorial_player.global_position = Vector2(214.0, 470.0)
+	mission.training._open_desk("control")
+	var start_mission_action: Button = mission.training.workstation._actions.get_child(0) as Button
+	_check(start_mission_action != null and start_mission_action.text == "Start Mission", "Mission initiation lesson did not expose the MCC action")
+	if start_mission_action != null:
+		start_mission_action.pressed.emit()
+	if not await _wait_for_session():
+		_fail("Mission initiation tutorial could not connect to the Python simulator")
+		_finish()
+		return
+	var mission_start_deadline := Time.get_ticks_msec() + 5000
+	while mission.training.guide.mission_status != "active" and Time.get_ticks_msec() < mission_start_deadline:
+		await process_frame
+	_check(mission.training.guide.mission_status == "active", "Explicit Start Mission did not start the mission through MCC")
+	_check(mission.training._tutorial_lesson_complete, "Mission initiation lesson did not require the real mission start event")
+	_check(mission.training.guide.required_completed() == 1, "Mission initiation did not record its unique mission objective")
+	mission.training._tutorial_primary.pressed.emit()
+	await process_frame
+	_check(mission.training.tutorial_index == 2, "Continue did not advance to sprint after mission initiation")
 	var sprint_start: Vector2 = tutorial_player.global_position
 	var tutorial_actions: Array[String] = []
 	tutorial_player.action_performed.connect(func(action: String) -> void: tutorial_actions.append(action))
@@ -65,7 +93,7 @@ func _run() -> void:
 	_check(mission.training._tutorial_lesson_complete, "Sprint lesson did not complete from player action evidence")
 	mission.training._tutorial_primary.pressed.emit()
 	await process_frame
-	_check(mission.training.tutorial_index == 2, "Continue did not advance to the crouch lesson")
+	_check(mission.training.tutorial_index == 3, "Continue did not advance to the crouch lesson")
 	_send_key(KEY_CTRL, true)
 	await physics_frame
 	_send_key(KEY_CTRL, false)
@@ -73,7 +101,7 @@ func _run() -> void:
 	_check("crouch" in tutorial_actions and mission.training._tutorial_lesson_complete, "Crouch lesson did not complete from the actual crouch action")
 	mission.training._tutorial_primary.pressed.emit()
 	await process_frame
-	_check(mission.training.tutorial_index == 3, "Continue did not advance to the jump lesson")
+	_check(mission.training.tutorial_index == 4, "Continue did not advance to the jump lesson")
 	_send_key(KEY_SPACE, true)
 	await physics_frame
 	_send_key(KEY_SPACE, false)
@@ -87,7 +115,7 @@ func _run() -> void:
 	)
 	mission.training._tutorial_primary.pressed.emit()
 	await process_frame
-	_check(mission.training.tutorial_index == 4, "Continue did not advance to the interaction lesson")
+	_check(mission.training.tutorial_index == 5, "Continue did not advance to the interaction lesson")
 	mission.training._tutorial_exit.pressed.emit()
 	await process_frame
 	_check(bool(mission.get_node("Player").get("_controls_enabled")), "Skipping the tutorial did not restore exploration input")
@@ -106,18 +134,15 @@ func _run() -> void:
 	await process_frame
 	_check(game_menu.visible, "The HUD menu button did not open the main menu")
 	var main_menu_actions: Dictionary = game_menu.get("_action_buttons")
+	var continue_mission_button: Button = main_menu_actions.get("resume")
+	_check(continue_mission_button != null and continue_mission_button.text == "Continue Mission", "An active session was not represented by Continue Mission in the menu")
 	var reset_without_session: Button = main_menu_actions.get("confirm_reset")
-	_check(reset_without_session != null and reset_without_session.disabled, "Reset was enabled without an active session")
+	_check(reset_without_session != null and not reset_without_session.disabled, "Restart Mission was unavailable with the active Python session")
 	(main_menu_actions.get("resume") as Button).pressed.emit()
 	await process_frame
 	_check(not game_menu.visible and bool(player.get("_controls_enabled")), "Resume did not return to gameplay")
 
-	_hud_button(hud, "ConnectButton").pressed.emit()
-	if not await _wait_for_session():
-		_fail("Connect button did not initialize the local Python session")
-		_finish()
-		return
-	var initial_state := await _wait_for_state("paused", -1.0, 1.0)
+	var initial_state := await _wait_for_state("paused", 0.0, 1.0)
 	_check(not initial_state.is_empty(), "Initial simulation state did not load")
 	_check(str(hud.get("_time_label").text).contains("0.000 s"), "HUD did not display the live virtual time")
 	_check(str(hud.get("_status_label").text).contains("Paused"), "HUD did not display the backend pause state")
@@ -131,11 +156,11 @@ func _run() -> void:
 	var session_before_tutorial := _api_client.session_token
 	mission.training._open_desk("control")
 	var start_mission_button: Button = mission.training.workstation._actions.get_child(0) as Button
-	_check(start_mission_button != null and start_mission_button.text == "Start Mission", "MCC did not offer Start Mission before tutorial preservation check")
+	_check(start_mission_button != null and start_mission_button.text == "Resume Mission", "MCC did not offer Resume Mission for the active session")
 	if start_mission_button != null:
 		start_mission_button.pressed.emit()
 	await process_frame
-	_check(mission.training.guide.mission_status == "active" and mission.training.guide.required_completed() == 1, "The active mission was not initialized before tutorial preservation check")
+	_check(mission.training.guide.mission_status == "active" and mission.training.guide.required_completed() == 1, "Resume Mission did not preserve active mission progress")
 	var session_id_before_tutorial: String = mission.training.guide.session_id
 	var progress_before_tutorial: int = mission.training.guide.required_completed()
 	mission.training.open_tutorial_lesson(0)
@@ -151,11 +176,11 @@ func _run() -> void:
 	_check(is_equal_approx(float(simulation_after_tutorial.get("current_time_s", -1.0)), float(initial_state.get("simulation", {}).get("current_time_s", 0.0))), "Tutorial review changed Python scientific time")
 	var notebook_token := _api_client.session_token
 	var notebook_state := initial_state.duplicate(true)
-	_send_key(KEY_J, true)
+	_send_key(KEY_F5, true)
 	await process_frame
-	_send_key(KEY_J, false)
+	_send_key(KEY_F5, false)
 	await process_frame
-	_check(mission.notebook.visible and not bool(player.get("_controls_enabled")), "J did not open the Operations Notebook as a gameplay-blocking interface")
+	_check(mission.notebook.visible and not bool(player.get("_controls_enabled")), "F5 did not open the Operations Notebook as a gameplay-blocking interface")
 	_check(_api_client.session_token == notebook_token, "Opening the notebook changed the Python session")
 	_send_key(KEY_ESCAPE, true)
 	await process_frame
@@ -167,6 +192,34 @@ func _run() -> void:
 	_check(str(after_notebook_state.get("payload", {}).get("session_id", "")) == str(notebook_state.get("session_id", "")), "Notebook open/close replaced the active Python session")
 	_check(str(after_notebook_simulation.get("status", "")) == str(notebook_state.get("simulation", {}).get("status", "")), "Notebook open/close changed scientific clock status")
 	_check(is_equal_approx(float(after_notebook_simulation.get("current_time_s", -1.0)), float(notebook_state.get("simulation", {}).get("current_time_s", 0.0))), "Notebook open/close advanced scientific time")
+	mission.training.open_tutorial_lesson(10)
+	_send_key(KEY_F5, true)
+	await process_frame
+	_send_key(KEY_F5, false)
+	await process_frame
+	_check(mission.notebook.visible, "The Notebook tutorial lesson did not open through its configured shortcut")
+	_send_key(KEY_ESCAPE, true)
+	await process_frame
+	_send_key(KEY_ESCAPE, false)
+	await process_frame
+	_check(mission.training._tutorial_lesson_complete, "The Notebook lesson did not complete after opening and closing the real notebook")
+	_check(_api_client.session_token == notebook_token and mission.training.guide.required_completed() == progress_before_tutorial, "The Notebook lesson changed the active mission session")
+	mission.training._on_tutorial_exit()
+	await process_frame
+	mission.training.open_tutorial_lesson(11)
+	_hud_button(hud, "RestartMissionQuickAccess").pressed.emit()
+	await process_frame
+	var tutorial_restart_confirmation := game_menu.find_child("ResetConfirmation", true, false) as Control
+	_check(tutorial_restart_confirmation != null and tutorial_restart_confirmation.visible, "The Restart tutorial lesson did not open the real confirmation dialog")
+	var tutorial_restart_cancel := game_menu.find_child("CancelResetButton", true, false) as Button
+	if tutorial_restart_cancel != null:
+		tutorial_restart_cancel.pressed.emit()
+	await process_frame
+	_check(mission.training._tutorial_lesson_complete, "The Restart lesson did not require Cancel after opening confirmation")
+	_check(_api_client.session_token == notebook_token and mission.training.guide.required_completed() == progress_before_tutorial, "Canceling Restart changed the mission session or progress")
+	mission.training._on_tutorial_exit()
+	game_menu.close_menu()
+	await process_frame
 
 	_hud_button(hud, "ResumeButton").pressed.emit()
 	var running_state := await _wait_for_state("running")
@@ -277,7 +330,7 @@ func _run() -> void:
 			_check(measurement.has("unit") and measurement.has("generated_time_s"), "Telemetry unit or virtual timestamp was missing")
 	_check(_hud_button(hud, "NextEventButton").disabled, "Next Event should disable after the event queue is empty")
 
-	await _check_reset_confirmation(game_menu)
+	await _check_reset_confirmation(mission, game_menu)
 	await _check_telemetry_button(hud, dashboard)
 	_check(bool(player.get("_controls_enabled")), "Closing telemetry did not restore player controls")
 	_check(_hud_button(hud, "ConnectButton").has_focus(), "Closing telemetry did not restore HUD keyboard focus")
@@ -294,8 +347,13 @@ func _check_hud_controls(hud: MissionControlHud) -> void:
 		"ConnectButton", "PauseButton", "ResumeButton", "NextEventButton",
 		"TimeScalePresets", "CustomTimeScale", "ApplyScaleButton",
 		"TelemetryButton", "TerminalButton", "MissionButton", "HelpButton", "MenuButton",
+		"NeedHelpButton", "HelpQuickAccess", "MissionQuickAccess", "TelemetryQuickAccess",
+		"TerminalQuickAccess", "NotebookQuickAccess", "ClockQuickAccess", "NextEventQuickAccess",
+		"RestartMissionQuickAccess", "MenuQuickAccess",
 	]:
 		_check(hud.find_child(node_name, true, false) != null, "HUD control missing: %s" % node_name)
+	var control_guide := hud.find_child("CompactControlsGuide", true, false) as Label
+	_check(control_guide != null and control_guide.text.contains("Arrows") and control_guide.text.contains("Interact"), "Persistent control bar did not show real movement/interact bindings")
 
 
 func _hud_button(hud: MissionControlHud, node_name: String) -> Button:
@@ -420,11 +478,32 @@ func _check_shortcuts(
 	_send_key(KEY_F4, false)
 	await process_frame
 	_check(mission.get_node("UI/CommandTerminal").visible, "F4 did not open the command terminal")
+	var terminal_entry := mission.terminal.get_node("Panel/Margin/Column/Entry") as LineEdit
+	terminal_entry.grab_focus()
+	var session_before_notebook: String = str(mission._api_client.session_token)
+	_send_key(KEY_F5, true)
+	await process_frame
+	_send_key(KEY_F5, false)
+	await process_frame
+	_check(mission.notebook.visible and not mission.get_node("UI/CommandTerminal").visible, "F5 did not open the notebook while the command entry had focus")
+	_check(mission._api_client.session_token == session_before_notebook, "F5 changed the Python session")
+	_send_key(KEY_F5, true)
+	await process_frame
+	_send_key(KEY_F5, false)
+	await process_frame
+	_check(mission.get_node("UI/CommandTerminal").visible and terminal_entry.has_focus(), "Closing the notebook did not restore the command terminal and input focus")
 	_send_key(KEY_ESCAPE, true)
 	await process_frame
 	_send_key(KEY_ESCAPE, false)
 	await process_frame
 	_check(not mission.get_node("UI/CommandTerminal").visible, "Escape did not close the terminal opened with F4")
+	var notebook_quick := _hud_button(hud, "NotebookQuickAccess")
+	_check(notebook_quick != null, "Persistent bar did not expose a clickable Notebook action")
+	if notebook_quick != null:
+		notebook_quick.pressed.emit()
+		await process_frame
+		_check(mission.notebook.visible, "Clickable Notebook quick access did not open Operations Notebook")
+		mission._close_notebook()
 	game_menu.open_view("menu")
 	await process_frame
 	var notebook_button := game_menu.find_child("MenuAction_notebook", true, false) as Button
@@ -469,10 +548,43 @@ func _check_station_prompts(mission: Node2D, hud: MissionControlHud, player: Pat
 	_check(prompt.text.is_empty() and not prompt_panel.visible, "Interaction prompt did not disappear outside station range")
 
 
-func _check_reset_confirmation(game_menu: MissionGameMenu) -> void:
+func _check_reset_confirmation(mission: Node2D, game_menu: MissionGameMenu) -> void:
 	var token_before := _api_client.session_token
+	var notebook_count: int = mission.notebook._entries.size()
+	var tutorial_progress_before: Dictionary = mission.training.tutorial_progress()
+	var mission_status_before_training: String = mission.training.guide.mission_status
+	var mission_progress_before_training: int = mission.training.guide.required_completed()
 	game_menu.open_view("menu")
 	await process_frame
+	var restart_training_button: Button = game_menu.get("_action_buttons").get("restart_training")
+	_check(restart_training_button != null, "Main menu did not expose Restart Training")
+	if restart_training_button != null:
+		restart_training_button.pressed.emit()
+		await process_frame
+		var training_confirmation := game_menu.find_child("ResetConfirmation", true, false) as Control
+		_check(training_confirmation != null and training_confirmation.visible, "Restart Training did not require confirmation")
+		var cancel_training := game_menu.find_child("CancelResetButton", true, false) as Button
+		if cancel_training != null:
+			cancel_training.pressed.emit()
+		await process_frame
+		_check(_api_client.session_token == token_before, "Canceling Restart Training changed the Python session")
+		_check(mission.training.guide.mission_status == mission_status_before_training and mission.training.guide.required_completed() == mission_progress_before_training, "Canceling Restart Training changed mission progress")
+		_check(mission.training.tutorial_progress().get("completed_ids", []) == tutorial_progress_before.get("completed_ids", []), "Canceling Restart Training changed tutorial progress")
+		restart_training_button = game_menu.get("_action_buttons").get("restart_training")
+		restart_training_button.pressed.emit()
+		await process_frame
+		var confirm_training := game_menu.find_child("ConfirmResetButton", true, false) as Button
+		if confirm_training != null:
+			confirm_training.pressed.emit()
+		await process_frame
+		_check(_api_client.session_token == token_before, "Restart Training replaced the active Python session")
+		_check(mission.training.guide.mission_status == mission_status_before_training and mission.training.guide.required_completed() == mission_progress_before_training, "Restart Training changed mission progress")
+		_check(mission.training._tutorial_mode == "welcome" and mission.training.tutorial_progress().get("completed_ids", []).is_empty(), "Confirmed Restart Training did not reset only the tutorial progression")
+		mission.training._tutorial_exit.pressed.emit()
+		await process_frame
+		tutorial_progress_before = mission.training.tutorial_progress()
+		game_menu.open_view("menu")
+		await process_frame
 	var reset_button: Button = game_menu.get("_action_buttons").get("confirm_reset")
 	_check(reset_button != null and not reset_button.disabled, "Reset action was unavailable in an active session")
 	if reset_button == null:
@@ -499,6 +611,47 @@ func _check_reset_confirmation(game_menu: MissionGameMenu) -> void:
 		var reset_state := await _wait_for_state("paused", 0.0, 1.0)
 		_check(not reset_state.is_empty(), "Confirmed reset did not reset the simulation clock")
 		_check(_api_client.session_token != token_before, "Confirmed reset did not issue a new session token")
+		var mission_deadline := Time.get_ticks_msec() + 3000
+		while mission.training.guide.mission_status != "available" and Time.get_ticks_msec() < mission_deadline:
+			await process_frame
+		_check(mission.training.guide.mission_status == "available" and mission.training.guide.required_completed() == 0, "Restart Mission did not clear mission progression")
+		_check(mission.get_node("CommunicationsDoor").get("state") == DOOR.State.LOCKED, "Restart Mission did not restore the locked Communications door")
+		_check(mission.get_node("Player").global_position.distance_to(Vector2(214, 470)) < 2.0, "Restart Mission did not return Patchesse to MCC-01")
+		_check(mission.notebook._entries.size() == notebook_count, "Restart Mission deleted Operations Notebook entries")
+		game_menu.open_view("menu")
+		await process_frame
+		var start_over_button := game_menu.find_child("MenuAction_start_over", true, false) as Button
+		_check(start_over_button != null, "Main menu did not expose Start Over")
+		if start_over_button != null:
+			var token_before_start_over := _api_client.session_token
+			start_over_button.pressed.emit()
+			await process_frame
+			var start_over_cancel := game_menu.find_child("CancelResetButton", true, false) as Button
+			_check(game_menu.is_reset_confirmation_open(), "Start Over did not ask for confirmation")
+			if start_over_cancel != null:
+				start_over_cancel.pressed.emit()
+			await process_frame
+			_check(_api_client.session_token == token_before_start_over, "Canceling Start Over changed the Python session")
+			_check(mission.training.guide.mission_status == "available", "Canceling Start Over changed mission progress")
+			_check(mission.training.tutorial_progress().get("completed_ids", []) == tutorial_progress_before.get("completed_ids", []), "Canceling Start Over changed tutorial progress")
+			start_over_button = game_menu.find_child("MenuAction_start_over", true, false) as Button
+			if start_over_button != null:
+				start_over_button.pressed.emit()
+				await process_frame
+				var confirm_start_over := game_menu.find_child("ConfirmResetButton", true, false) as Button
+				if confirm_start_over != null:
+					confirm_start_over.pressed.emit()
+				var start_over_deadline := Time.get_ticks_msec() + 5000
+				while _api_client.session_token == token_before_start_over and Time.get_ticks_msec() < start_over_deadline:
+					await process_frame
+				var reset_tutorial_state := await _wait_for_state("paused", 0.0, 1.0)
+				_check(not reset_tutorial_state.is_empty(), "Start Over did not reset the Python session")
+				_check(_api_client.session_token != token_before_start_over, "Start Over did not create a fresh Python session")
+				_check(mission.training._tutorial_mode == "welcome" and mission.training.tutorial_progress().get("completed_ids", []).is_empty(), "Start Over did not reset tutorial progress and return to its welcome screen")
+				_check(mission.training.guide.mission_status == "available", "Start Over did not reset mission progress")
+				_check(mission.notebook._entries.size() == notebook_count, "Start Over deleted Operations Notebook entries")
+				mission.training._tutorial_exit.pressed.emit()
+				await process_frame
 	game_menu.close_menu()
 	await process_frame
 
